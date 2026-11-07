@@ -3,7 +3,7 @@
 Every translate-mode unit's audio (``stream.audio(t0, t1)``) is recognized
 again by rt-phonetic, a character-level CTC model (wav2vec2, no dictionary,
 no language model): it writes the letters it heard, so it never invents a
-fluent phrase, and names/terms come out spelled by sound («сайборг»,
+fluent phrase, and names/terms come out spelled by sound («кубернетіс»,
 «віспер»). Whisper writes correct words but may hallucinate a whole phrase
 or confidently put a wrong word in. Two pieces of logic live here, both pure:
 

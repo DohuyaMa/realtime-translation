@@ -36,7 +36,7 @@ let
       mode = "translate";
       django = { urls = [ "http://127.0.0.1:8000" "http://dj:8000" ]; tokenFile = "/run/user/1000/dj-token"; };
       local.tts = null;
-      allowedServices = [ "llm:cyborg" "tts:cyborg" ];
+      allowedServices = [ "llm:node-a" "tts:node-a" ];
     };
   };
   transcribe = hm { rt-translator = { enable = true; package = fakeEdge; autostart = false; virtualSinks.enable = false; }; };
@@ -56,7 +56,7 @@ let
     testTranslateEnv = {
       expr = edgeEnv translate;
       expected = [
-        "RT_EDGE_ALLOWED_SERVICES=llm:cyborg,tts:cyborg"
+        "RT_EDGE_ALLOWED_SERVICES=llm:node-a,tts:node-a"
         "RT_EDGE_DJANGO_TOKEN_FILE=/run/user/1000/dj-token"
         "RT_EDGE_DJANGO_URLS=http://127.0.0.1:8000,http://dj:8000"
         "RT_EDGE_LOCAL_ASR_URL=http://127.0.0.1:8091"

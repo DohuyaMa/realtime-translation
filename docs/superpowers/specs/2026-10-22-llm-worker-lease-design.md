@@ -38,7 +38,7 @@ edge (застосунок)                 Django (DJ)                         
 | `id` | UUID (pk) |
 | `service` | FK `LLMService`, `related_name="leases"`, `on_delete=CASCADE` |
 | `holder` | FK `User` |
-| `client_name` | `CharField(100)` — напр. `"rt-edge@cyborg"` |
+| `client_name` | `CharField(100)` — напр. `"rt-edge@node-a"` |
 | `purpose` | `CharField(50)`, default `"realtime-translation"` |
 | `ttl_s` | `PositiveSmallIntegerField`, 15…300, default 60 |
 | `created_at`, `heartbeat_at`, `expires_at` | `DateTimeField` |

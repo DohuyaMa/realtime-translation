@@ -25,7 +25,7 @@ class FakeLlm:
 
 class FakeSessions:
     def snapshot(self):
-        return {"active": "http://w", "node": "cyborg", "session_id": "s1"}
+        return {"active": "http://w", "node": "node-a", "session_id": "s1"}
 
 
 def pools(statuses):
@@ -41,7 +41,7 @@ def test_monitor_llm_entry_from_session_and_worker_status():
     assert e["url"] == "http://w"
     assert e["ready"] is True
     assert e["model"] == "q.gguf"
-    assert e["session"]["node"] == "cyborg"
+    assert e["session"]["node"] == "node-a"
 
 
 def test_monitor_updates_pool_health_and_skips_unhealthy_first():

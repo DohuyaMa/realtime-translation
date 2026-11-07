@@ -76,7 +76,7 @@ import subprocess
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
 
 import numpy as np
@@ -112,7 +112,7 @@ from .core.crosscheck import (
     similarity,
 )
 from .core.output_guard import min_output_words, reject_reason, word_count
-from .core.prompt import render_asr_prompt
+from .core.prompt import merge_terms, render_asr_prompt
 from .core.runtime import KINDS, OFF, EdgeSettings, LlmSettings
 from .core.session_record import SessionRecorder
 from .core.simul import SourceLedger, Unit, Word, parse_words
@@ -521,10 +521,18 @@ class TranslationSystem:
         if isinstance(self._llm_target, WorkerSessions):
             self._llm_target.on_switch = self._warm_up_async
         self._llm = (
-            self._llm_factory(self._llm_target, self.settings.llm)
+            self._llm_factory(self._llm_target, self._llm_settings())
             if self._llm_target is not None
             else None
         )
+
+    def _llm_settings(self) -> LlmSettings:
+        """``settings.llm`` with the glossary ({{terms}}) extended by the
+        names of the cluster's nodes from Django discovery (TASK-SYS-13:
+        machine names come from Django, never from the prompt or config)."""
+        llm = self.settings.llm
+        terms = merge_terms(llm.terms, self._directory.node_names())
+        return llm if terms == llm.terms else replace(llm, terms=terms)
 
     def _initial_phonetic_state(self) -> Dict[str, Any]:
         if self.settings.use.phonetic == OFF:
@@ -815,7 +823,7 @@ class TranslationSystem:
                 )
             if self._llm_target is not None:
                 close = getattr(self._llm, "close", None)
-                self._llm = self._llm_factory(self._llm_target, settings.llm)
+                self._llm = self._llm_factory(self._llm_target, self._llm_settings())
                 if close:
                     close()
 
@@ -1739,7 +1747,7 @@ class TranslationSystem:
         held: List[_Sentence] = []
         buffer_all = len(unit.text.split()) <= SHORT_SOURCE_WORDS
         sound = "" if unit.sound is None else unit.sound.sound_text
-        terms = self.settings.llm.terms
+        terms = self._llm_settings().terms
         floor = min_output_words(unit.text)
         reason: Optional[str] = None
         started = self._clock()

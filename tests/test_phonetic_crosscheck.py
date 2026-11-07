@@ -328,7 +328,7 @@ def test_config_parses_phonetic_use_and_sound_prompts():
     "cfg, old, new",
     [
         (
-            {"services": {"use": {"vosk": "cyborg"}}},
+            {"services": {"use": {"vosk": "node-a"}}},
             "services.use.vosk",
             "use.phonetic",
         ),
@@ -361,8 +361,8 @@ def test_removed_vosk_keys_are_explicit_errors_naming_the_new_key(cfg, old, new)
 
 
 def test_vosk_in_allowed_services_names_phonetic():
-    s = EdgeSettings(allowed_services=("vosk:cyborg",))
-    assert any("phonetic:cyborg" in e for e in s.validate())
+    s = EdgeSettings(allowed_services=("vosk:node-a",))
+    assert any("phonetic:node-a" in e for e in s.validate())
 
 
 def test_llm_client_sends_sound_prompts_per_chunk_with_next():

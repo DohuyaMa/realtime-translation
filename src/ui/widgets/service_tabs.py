@@ -66,8 +66,8 @@ PREVIEW_SAMPLE = (
 )
 # sound mode preview: a uk unit as whisper and rt-phonetic wrote it (live
 # 2026-11-01: whisper «виспер», the letters «віспер»)
-PREVIEW_SOUND_TEXT = "Нова модель перевірятиме виспер на сайборгу."
-PREVIEW_SOUND = "нова модель перевірятиме віспер на сайборгу"
+PREVIEW_SOUND_TEXT = "Нова модель перевірятиме виспер на сервері."
+PREVIEW_SOUND = "нова модель перевірятиме віспер на сервері"
 
 
 # LLM prompt variables (core/prompt.py PLACEHOLDERS / SOUND_PLACEHOLDERS)

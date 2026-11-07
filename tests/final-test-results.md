@@ -2,13 +2,13 @@
 platform linux -- Python 3.12.12, pytest-8.4.2, pluggy-1.6.0 -- /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/bin/python
 cachedir: .pytest_cache
 hypothesis profile 'ci' -> database=None, deadline=None, print_blob=True, derandomize=True, suppress_health_check=(HealthCheck.too_slow,)
-rootdir: /home/dmaslo/real-time-transletor
+rootdir: ~/real-time-transletor
 plugins: hypothesis-6.136.9, typeguard-4.4.4
 collecting ... collected 49 items / 3 errors
 
 ==================================== ERRORS ====================================
 __________________ ERROR collecting tests/test_integration.py __________________
-ImportError while importing test module '/home/dmaslo/real-time-transletor/tests/test_integration.py'.
+ImportError while importing test module '~/real-time-transletor/tests/test_integration.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/lib/python3.12/importlib/__init__.py:90: in import_module
@@ -18,7 +18,7 @@ tests/test_integration.py:10: in <module>
     from src.ui.main_window import MainWindow
 E   ModuleNotFoundError: No module named 'src.ui.main_window'
 ________________ ERROR collecting tests/test_service_status.py _________________
-ImportError while importing test module '/home/dmaslo/real-time-transletor/tests/test_service_status.py'.
+ImportError while importing test module '~/real-time-transletor/tests/test_service_status.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/lib/python3.12/importlib/__init__.py:90: in import_module
@@ -28,7 +28,7 @@ tests/test_service_status.py:9: in <module>
     from src.ui.main_window import MainWindow
 E   ModuleNotFoundError: No module named 'src.ui.main_window'
 _________________ ERROR collecting tests/test_ui_components.py _________________
-ImportError while importing test module '/home/dmaslo/real-time-transletor/tests/test_ui_components.py'.
+ImportError while importing test module '~/real-time-transletor/tests/test_ui_components.py'.
 Hint: make sure your test modules/packages have valid Python names.
 Traceback:
 /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/lib/python3.12/importlib/__init__.py:90: in import_module

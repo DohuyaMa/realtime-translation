@@ -24,7 +24,7 @@
 **Припущення (мої, не сказані):**
 - Підпроєкт 1 ([speech-services-api-design](2026-10-06-speech-services-api-design.md) §4.3, §4.7, §9) дає `ServiceRuntime.submit_threadsafe`, backend-протоколи і `lifespan_hooks` (див. §5.6); воркер викликає backend через inference-чергу runtime, не через власний HTTP API.
 - У Django немає жодного media/file-storage (перевірено: нема `MEDIA_ROOT`, `FileField`, `default_storage`) — механізм зберігання аудіо будується з нуля в цьому підпроєкті.
-- Два незалежні Django-інстанси (cyborg, SKTOP-NOTE27-NIXOS) з окремими БД: воркер поллить обидва, blob живе на тому інстансі, що створив WorkItem.
+- Два незалежні Django-інстанси (node-a, NODE-B) з окремими БД: воркер поллить обидва, blob живе на тому інстансі, що створив WorkItem.
 
 **Критерій успіху:**
 1. Живий e2e-доказ (правило North Star "доведено теоретично не рахується"): `manage.py speech_submit sample.wav --blueprint speech_translate_audio --target-lang en` → три WorkItem виконані реальними `rt-asr`/`rt-mt`/`rt-tts`, у Django лежить WAV-blob з озвученим перекладом.
@@ -517,7 +517,7 @@ tests/services/django_worker/{conftest.py (FakeDjango, FakeRuntime), test_config
 | Env | Default | Значення |
 |---|---|---|
 | `RT_WORKER_ENABLED` | `false` | `true` вмикає воркер |
-| `RT_DJANGO_ENDPOINTS` | `""` | comma-sep base URL (`http://cyborg:8000,http://sktop-note27:8000`) |
+| `RT_DJANGO_ENDPOINTS` | `""` | comma-sep base URL (`http://node-a:8000,http://node-b:8000`) |
 | `RT_DJANGO_BOOTSTRAP_TOKEN_FILE` | — | шлях до файлу з bootstrap-токеном (обов'язковий, якщо enabled) |
 | `RT_SERVICE_NAME` | `<hostname>-rt-<svc>` | ім'я в `LLMService.name` / Django User |
 | `RT_WORKER_POLL_INTERVAL` | `10` | сек між порожніми опитуваннями (+ jitter 0–0.5 с) |
@@ -578,7 +578,7 @@ run_once():
   "running": true,
   "error": null,
   "artifact_types": ["asr_transcribe"],
-  "endpoints": [{"url": "http://cyborg:8000", "registered": true, "paused_for_s": null, "backoff_for_s": null, "last_error": null}],
+  "endpoints": [{"url": "http://node-a:8000", "registered": true, "paused_for_s": null, "backoff_for_s": null, "last_error": null}],
   "jobs": {"done": 12, "failed": 1, "last_job_at": "2026-10-06T12:00:00Z"}
 }
 ```

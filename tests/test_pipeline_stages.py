@@ -183,7 +183,7 @@ def test_playback_starts_with_first_sentence_before_llm_finishes():
 def test_stage_timing_with_fake_clock():
     clock = Clock()
     played = []
-    # commit lag 1.2 s, cyborg LLM 0.4 s and TTS 4.7 s (measured 2026-10-31)
+    # commit lag 1.2 s, node-a LLM 0.4 s and TTS 4.7 s (measured 2026-10-31)
     asr = SlowAsr([AsrResult("raz.", "pl")], 1.2, clock)
     llm = SlowLlm(0.4, clock)
     tts = SlowTts(4.7, clock)

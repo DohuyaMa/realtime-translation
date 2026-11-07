@@ -193,7 +193,7 @@ LIVE_2026_11_01 = [
     (
         "15 -20 раз із айті -словами, як сьогодні.",
         "15-20 times with IT words, like today.",
-        "Cyborg.",
+        "Hestia.",
     ),
     ("СК ТОП ВОЗК ВІСПР ДІПЛОЙ ПОВІЛЬНІЩЕ", "SK TOP VOZK VISPR DEPLOY SLOWLY", ""),
     (
@@ -362,11 +362,11 @@ def test_sound_is_needed_where_text_differs():
         # a transliterated name in a translated sentence
         ("Оля сказала привіт.", "оля сказала привіт", "Olya said hello."),
         # the glossary (``terms``) is English by definition
-        ("Сайборг.", "сайборг", "Cyborg."),
+        ("Гестія.", "гестія", "Hestia."),
     ],
 )
 def test_translations_with_cognates_and_names_pass(text, sound, output):
-    assert reject_reason(text, output, sound=sound, terms=("Cyborg",)) is None
+    assert reject_reason(text, output, sound=sound, terms=("Hestia",)) is None
 
 
 def test_missing_word_list_is_an_explicit_error(monkeypatch):

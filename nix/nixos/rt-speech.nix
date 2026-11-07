@@ -34,7 +34,7 @@ let
       listenAddresses = mkOption {
         type = types.nonEmptyListOf types.str;
         default = [ "127.0.0.1" ];
-        example = [ "127.0.0.1" "100.64.0.10" ];
+        example = [ "127.0.0.1" "198.51.100.10" ];
         description = "IP addresses to listen on, one socket each (RT_LISTEN_ADDRESSES). Keep 127.0.0.1 for clients on this host and add the cluster (e.g. tailscale) address for remote edges; addresses not configured yet are bound anyway (IP_FREEBIND).";
       };
       port = mkOption { type = types.port; default = svc.port; description = "Listen port (RT_PORT)."; };

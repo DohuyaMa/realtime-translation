@@ -16,13 +16,13 @@ def test_env_overrides_config_and_marks_managed():
     env = {
         "RT_EDGE_LOCAL_ASR_URL": "http://a:1/",
         "RT_EDGE_DJANGO_URLS": "http://d1,http://d2/",
-        "RT_EDGE_ALLOWED_SERVICES": "llm:cyborg, tts:sktop",
+        "RT_EDGE_ALLOWED_SERVICES": "llm:node-a, tts:node-b",
         "RT_EDGE_LOCAL_TOKEN_FILE": "/run/x",
     }
     s = resolve_edge_settings(cfg, env)
     assert s.local.asr == "http://a:1"
     assert s.django_urls == ("http://d1", "http://d2")
-    assert s.allowed_services == ("llm:cyborg", "tts:sktop")
+    assert s.allowed_services == ("llm:node-a", "tts:node-b")
     assert s.local_token_file == "/run/x"
     assert {"local.asr", "django_urls", "allowed_services"} <= s.managed
 
@@ -39,7 +39,7 @@ def test_defaults():
 def test_django_requires_token_file_and_allowed_format():
     s = resolve_edge_settings({"services": {"django_urls": ["http://d"]}}, {})
     assert any("django_token_file" in e for e in s.validate())
-    s = resolve_edge_settings({"services": {"allowed_services": ["llm-cyborg"]}}, {})
+    s = resolve_edge_settings({"services": {"allowed_services": ["llm-node-a"]}}, {})
     assert any("allowed_services" in e for e in s.validate())
 
 

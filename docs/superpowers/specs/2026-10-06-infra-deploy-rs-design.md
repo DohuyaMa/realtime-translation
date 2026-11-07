@@ -13,7 +13,7 @@
 
 **Що сказано (вхідні вимоги):**
 - `rt-asr`, `rt-mt`, `rt-tts` деплояться **так само, як `llama-service`**: colmena ставить NixOS-модуль (юніт, user, tmpfiles), deploy-rs ставить код у `/var/lib/rt-<svc>/current` і робить restart + health check.
-- Flake цього репо — input `system-conf/flake.nix` **виключно** як `github:DohuyaMa/realtime-translation` (публічний), ревізія пінится в закоміченому `system-conf/flake.lock`; жодних `path:`-inputs і `--override-input` у деплої (overview §4.5a: щонайменше два контролери — cyborg і SKTOP-NOTE27-NIXOS — деплоять з swarm-nix і мусять бачити ту саму git-ревізію). Overlay застосовується до `pkgs`, бо registry-файли бачать лише `{ pkgs, lib }`.
+- Flake цього репо — input `system-conf/flake.nix` **виключно** як `github:DohuyaMa/realtime-translation` (публічний), ревізія пінится в закоміченому `system-conf/flake.lock`; жодних `path:`-inputs і `--override-input` у деплої (overview §4.5a: щонайменше два контролери — node-a і NODE-B — деплоять з swarm-nix і мусять бачити ту саму git-ревізію). Overlay застосовується до `pkgs`, бо registry-файли бачать лише `{ pkgs, lib }`.
 - Per-host `services.rtSpeech.*` рендериться в `env` бандла через `lib.rtSpeech.envLines` — через **узагальнений** env-merge hook (llama лишається byte-identical).
 - `registry.nix`/`inventory.nix` згенеровані clusterops NixGen з Django DB — нові Service створюються через систему, не ручною правкою згенерованого файлу.
 - Per-host увімкнення в `machines/<host>/modules/flake-services/`, firewall лише Tailscale, токен лише з файлу (sops-nix / colmena keys).
@@ -23,12 +23,12 @@
 **Поза scope:** внутрішня реалізація Python-сервісів (підпроєкт 1), збірка пакетів/модуля/HM-модуля в цьому репо (2), маршрутизація WorkItem у Django engine (4), вибір конкретних моделей (5 — тут лише VRAM-стелі на хост).
 
 **Критерії успіху:**
-1. `nix flake check --no-build` у `system-conf/` проходить; `drvPath` усіх п'яти llama-профілів (`kira-kiosk.llm-cpu`, `sktop-nixos-top.llm-cpu`, `cyborg.llm-gpu`, `SKTOP-NOTE27-NIXOS.llm-gpu`, `SKTOP-NOTE17-NIXOS.llm-rocm`) **не змінився** після всіх змін.
+1. `nix flake check --no-build` у `system-conf/` проходить; `drvPath` усіх п'яти llama-профілів (`node-e.llm-cpu`, `node-d.llm-cpu`, `node-a.llm-gpu`, `NODE-B.llm-gpu`, `NODE-C.llm-rocm`) **не змінився** після всіх змін.
 2. `registry.nix` з `rt-*` записами отримано **генерацією** з clusterops DB (`git diff` = лише результат генерації), а `import_infra` не перекласифіковує `rt-*-cpu`/`-gpu`/`-rocm` у `llm-*`.
-3. `nix run .#deploy-rs -- .#<host>.rt-<svc>-<variant>` (приклад: `.#cyborg.rt-asr-gpu`) (і через clusterops API `service-targets/<pk>/deploy/`) проходить health check; `curl` з іншої машини по Tailscale отримує `200` від `/health` і коректну відповідь `/v1/*`; з LAN-адреси порт закритий.
+3. `nix run .#deploy-rs -- .#<host>.rt-<svc>-<variant>` (приклад: `.#node-a.rt-asr-gpu`) (і через clusterops API `service-targets/<pk>/deploy/`) проходить health check; `curl` з іншої машини по Tailscale отримує `200` від `/health` і коректну відповідь `/v1/*`; з LAN-адреси порт закритий.
 4. Топологія «повний переклад» працює на будь-якому розміщенні, обраному даними clusterops; для кожного хоста з rt-сервісами admission check (§7.3: пік ≤ 90 % VRAM/RAM пристрою з усіма co-located сервісами, без OOM) пройдено до і після деплою.
 5. Застарілі rt/wyoming-артефакти видалені з коду **і** з усіх згадок (README, tasks, TD, коментарі).
-6. `system-conf/flake.lock` (у git) пінить `realtime-translation` як `type = github` з конкретним `rev`; на обох контролерах (cyborg, SKTOP-NOTE27-NIXOS) після `git pull` ця ревізія однакова; у swarm-nix немає жодного `path:`/`git+file:`-посилання на цей репо.
+6. `system-conf/flake.lock` (у git) пінить `realtime-translation` як `type = github` з конкретним `rev`; на обох контролерах (node-a, NODE-B) після `git pull` ця ревізія однакова; у swarm-nix немає жодного `path:`/`git+file:`-посилання на цей репо.
 
 ## 2. Ключові факти, знайдені при дослідженні swarm-nix (2026-10-06)
 
@@ -43,14 +43,14 @@
 | F7 | `generate_all()` **завжди** викликає `generate_nix_files()`, яка пише на диск `source` кожного `NixFile` з БД — навіть при `generate_infra --dry-run` | `nix_generator/io.py:42-62` | Не використовувати `generate_infra` без `--write`-дисципліни; для реєстру — точковий хелпер (F6). Ручні правки спершу `import_infra` (disk→DB), інакше генерація їх відкотить |
 | F8 | REST API: `POST /api/clusterops/services/` (усі deploy-поля, **крім** `flake_module`), `POST /api/clusterops/services/<pk>/targets/`, `POST /api/clusterops/service-targets/<pk>/deploy/`, `POST /api/clusterops/secrets/`; DRF `TokenAuthentication` | `clusterops/urls.py`, `serializers.py`, `views/api.py` | Service створюємо через API (відтворювано, «система робить сама») |
 | F9 | `deploy()` блокується, якщо будь-який `NixFile` ноди `divergent` (диск ≠ БД) | `deploy_service.py` (`DivergentArtifactsError`) | Після ручних правок per-host файлів — `import_infra` перед деплоєм через clusterops |
-| F10 | `flake-services/default.nix` (лише cyborg і note27) — **не модуль-імпорт**: викликає кожен `*.nix` як `import f { inherit lib pkgs; }`, бере лише файли з top-level `enable = true` і форвардить тільки `systemd.services`/`systemd.timers`/`deployment.keys` | `machines/{cyborg,sktop-note27-nixos}/modules/flake-services/default.nix` | `services.rtSpeech` через агрегатор **мовчки загубиться**. Файл має (а) не мати top-level `enable`, (б) мати сигнатуру `{ ... }:` (агрегатор передає лише `lib`,`pkgs`), (в) імпортуватись явно з `configuration.nix` — як `llama-service.nix` |
+| F10 | `flake-services/default.nix` (лише node-a і note27) — **не модуль-імпорт**: викликає кожен `*.nix` як `import f { inherit lib pkgs; }`, бере лише файли з top-level `enable = true` і форвардить тільки `systemd.services`/`systemd.timers`/`deployment.keys` | `machines/{node-a,node-b}/modules/flake-services/default.nix` | `services.rtSpeech` через агрегатор **мовчки загубиться**. Файл має (а) не мати top-level `enable`, (б) мати сигнатуру `{ ... }:` (агрегатор передає лише `lib`,`pkgs`), (в) імпортуватись явно з `configuration.nix` — як `llama-service.nix` |
 | F11 | `tailscale0` уже в `networking.firewall.trustedInterfaces` для всього флоту | `common/modules/security/firewall.nix` | Окреме відкриття портів не потрібне; головне — щоб модуль **не** відкрив порт глобально |
-| F12 | sops-nix імпортовано fleet-wide (`common/modules/services/sops-nix.nix`, ключ — host ed25519); clusterops `Secret` → `machines/<dir>/secrets.sops.yaml` + `secrets-module.nix` (path/mode/owner/restartUnits). Наразі `secrets-module.nix` не згенеровано **на жодному** хості; `secrets.sops.yaml` є лише в `sktop-nixos-top` | `nix_generator/pure.py::render_sops_secrets_module`, `rotation_preflight.py:124` | Токен — через clusterops `Secret`(sops), але це перша реальна поставка sops-секретів → окрема фаза B (§8) |
+| F12 | sops-nix імпортовано fleet-wide (`common/modules/services/sops-nix.nix`, ключ — host ed25519); clusterops `Secret` → `machines/<dir>/secrets.sops.yaml` + `secrets-module.nix` (path/mode/owner/restartUnits). Наразі `secrets-module.nix` не згенеровано **на жодному** хості; `secrets.sops.yaml` є лише в `node-d` | `nix_generator/pure.py::render_sops_secrets_module`, `rotation_preflight.py:124` | Токен — через clusterops `Secret`(sops), але це перша реальна поставка sops-секретів → окрема фаза B (§8) |
 | F13 | `pkgs` створюється один раз у `flake.nix` і йде і в registry, і в `nixosSystem`, і в `colmenaHive.meta.nixpkgs` | `system-conf/flake.nix:46-48` | Один overlay у `flake.nix` → `pkgs.rtSpeech` доступний і deploy-rs, і NixOS-модулям |
 | F14 | `deploy-rs` `checks` (`deployChecks`) у `nix flake check` будує activate-check, що залежить від шляхів **усіх** профілів | `system-conf/flake.nix` (`checks`) | Повний `nix flake check` локально збиратиме rt-бандли (torch/CUDA) — див. ризики і відкрите питання Q4 |
-| F15 | Tailscale: `kira-kiosk` — direct; `sktop-nixos-top`, `sktop-note17-nixos` — через DERP relay `waw` (знімок `tailscale status`, 2026-10-06) | — | Для realtime-шляху (ASR) краще loopback/direct-піри; relay-хости — для менш чутливих до затримки сервісів |
-| F16 | cyborg: RTX 4060 Laptop, 8188 MiB; llama Qwen3.5-4B Q4_K_M, `ctxSize = 16384`, `idleUnloadTimeout` вивантажує модель у простої | `nvidia-smi`, `machines/cyborg/modules/flake-services/llama-service.nix` | VRAM-бюджет рахуємо для «llama завантажена» (гірший випадок) |
-| F17 | Застарілі: `machines/cyborg/modules/services/realtime-translation.nix` (не імпортується, посилається на неіснуючий `flake-global/...`), `machines/sktop-note27-nixos/modules/realtime-translation.nix` (не імпортується; wyoming + translatelocally + coqui), `common/modules/services/wyoming-faster-whisper.nix` (+ закоментований import у `common/nixos-config.nix`), закоментований HM-import `rt-translator` у `machines/cyborg/system.nix`, `system-conf/todo/todo.md` (секція path-input; **друга половина файлу — живий Yggdrasil TODO**), `README.md:263` (`--update-input realtime-translation`), `context/tasks.md` Wave 2c (RTT-1..4), `django_api/context/technical-debt.md` TD-119 (Wyoming CUDA), коментар у `common/nixos-base.nix:13`, README note27 (`README.md:16`, `modules/README.md:11`) | — | Прибираємо всюди одним проходом (§10) |
+| F15 | Tailscale: `node-e` — direct; `node-d`, `node-c` — через DERP relay `waw` (знімок `tailscale status`, 2026-10-06) | — | Для realtime-шляху (ASR) краще loopback/direct-піри; relay-хости — для менш чутливих до затримки сервісів |
+| F16 | node-a: RTX 4060 Laptop, 8188 MiB; llama Qwen3.5-4B Q4_K_M, `ctxSize = 16384`, `idleUnloadTimeout` вивантажує модель у простої | `nvidia-smi`, `machines/node-a/modules/flake-services/llama-service.nix` | VRAM-бюджет рахуємо для «llama завантажена» (гірший випадок) |
+| F17 | Застарілі: `machines/node-a/modules/services/realtime-translation.nix` (не імпортується, посилається на неіснуючий `flake-global/...`), `machines/node-b/modules/realtime-translation.nix` (не імпортується; wyoming + translatelocally + coqui), `common/modules/services/wyoming-faster-whisper.nix` (+ закоментований import у `common/nixos-config.nix`), закоментований HM-import `rt-translator` у `machines/node-a/system.nix`, `system-conf/todo/todo.md` (секція path-input; **друга половина файлу — живий Yggdrasil TODO**), `README.md:263` (`--update-input realtime-translation`), `context/tasks.md` Wave 2c (RTT-1..4), `django_api/context/technical-debt.md` TD-119 (Wyoming CUDA), коментар у `common/nixos-base.nix:13`, README note27 (`README.md:16`, `modules/README.md:11`) | — | Прибираємо всюди одним проходом (§10) |
 
 ## 3. Розглянуті підходи
 
@@ -69,7 +69,7 @@
 - Відхилено: fixture/data-migration (Service — живі реплікаційні дані, `replicator` синхронізує `clusterops.*` між інстансами; fixture з pk конфліктуватиме), ручна правка `registry.nix` + `import_infra` (згенерований файл як джерело — суперечить правилу «DB = SSOT», та й deploy-поля `deploy_backend/state_dir/service_name` імпорт не заповнює).
 
 ### 3.4 Секрет `RT_API_TOKEN_FILE`
-- **Обрано: clusterops `Secret` (delivery `sops`)** → згенерований `secrets.sops.yaml` + `secrets-module.nix` per host; файл `root:root 0400` у `/run/secrets/rt-api-token`; юніти читають його через systemd `LoadCredential` (вимога R3 до підпроєкту 2). Переживає reboot, працює і для colmena, і для `nixos-rebuild switch` (self-deploy на cyborg), має `restartUnits`.
+- **Обрано: clusterops `Secret` (delivery `sops`)** → згенерований `secrets.sops.yaml` + `secrets-module.nix` per host; файл `root:root 0400` у `/run/secrets/rt-api-token`; юніти читають його через systemd `LoadCredential` (вимога R3 до підпроєкту 2). Переживає reboot, працює і для colmena, і для `nixos-rebuild switch` (self-deploy на node-a), має `restartUnits`.
 - Відхилено як основний: colmena `deployment.keys` — не існує в plain `nixosConfigurations` eval (TD-92), не працює при self-deploy через `nixos-rebuild`, `/run/keys` на tmpfs (прецедент crash-loop у nix.md §4).
 - Фаза A (перший rollout) — **без токена** (`apiTokenFile = null`): сервіси доступні лише через trusted `tailscale0`, як llama. Фаза B вмикає токен (§8.3). Це явна per-host конфігурація, не мовчазний fallback.
 
@@ -116,7 +116,7 @@ pkgs = import nixpkgs {
 ```
 - Overlay **лише додає** атрибут `rtSpeech`; жодних override існуючих nixpkgs-атрибутів (вимога R1) — інакше змінились би drvPath llama і всіх хостів. Перевіряється порівнянням drvPath (критерій 1).
 - `follows` — щоб не тягнути другий nixpkgs у lock. Інші inputs rt-flake (`home-manager`, `flake-utils`) — `follows` на відповідні swarm inputs, **якщо** вони лишаться в rt-flake після підпроєкту 2 (вирішується в Task плану за фактичним `nix flake metadata`).
-- **Розповсюдження — тільки git (overview §4.5a).** Єдине джерело версії rt-коду для всього флоту — `flake.lock` у git swarm-nix. Контролери (cyborg, SKTOP-NOTE27-NIXOS — обидва з `allowLocalDeployment` і власним Django/clusterops) роблять `git pull` swarm-nix і отримують той самий `narHash`/`rev` → однакові derivations на будь-якому таргеті. `path:`/`git+file:`-inputs і `--override-input` у робочому процесі деплою **заборонені** (локальний шлях існує лише на одній машині — саме це зламало note27 за старим `todo/todo.md`).
+- **Розповсюдження — тільки git (overview §4.5a).** Єдине джерело версії rt-коду для всього флоту — `flake.lock` у git swarm-nix. Контролери (node-a, NODE-B — обидва з `allowLocalDeployment` і власним Django/clusterops) роблять `git pull` swarm-nix і отримують той самий `narHash`/`rev` → однакові derivations на будь-якому таргеті. `path:`/`git+file:`-inputs і `--override-input` у робочому процесі деплою **заборонені** (локальний шлях існує лише на одній машині — саме це зламало note27 за старим `todo/todo.md`).
 - **Release flow:**
   1. У цьому репо: commit + `git push` (опційно `git tag rt-vX.Y.Z && git push --tags`).
   2. У `swarm-nix/system-conf`: `nix flake update realtime-translation` (або загальний `nix flake update` за правилом власника, nix.md §5).
@@ -216,11 +216,11 @@ Service-рядки (по одному на використаний варіан
 | `activation_script` | `systemctl restart rt-asr` (traceability; дефолт моделі — llama-specific) |
 | `magic_rollback_enabled` | `true` |
 | `flake_module` | `applications/services/rt-asr-gpu.nix` |
-| targets | `{ node: <cyborg pk>, ssh_user: "deploy", target_user: "root" }` |
+| targets | `{ node: <node-a pk>, ssh_user: "deploy", target_user: "root" }` |
 
 ### 5.6 Per-host конфіг — `machines/<dir>/modules/flake-services/rt-speech.nix`
 ```nix
-# machines/<host>/modules/flake-services/rt-speech.nix   (приклад: cyborg)
+# machines/<host>/modules/flake-services/rt-speech.nix   (приклад: node-a)
 # NOTE: no top-level `enable` — flake-services/default.nix only forwards
 # systemd.services/timers/deployment.keys of files with `enable = true`;
 # this file is a real NixOS module imported explicitly from configuration.nix.
@@ -240,12 +240,12 @@ Service-рядки (по одному на використаний варіан
   #   openFirewall = false; device = "cuda"; model = "nllb-200-distilled-600M-ct2-int8"; computeType = "int8_float16"; };
 }
 ```
-`configuration.nix` хоста отримує два імпорти: `../../common/modules/rt-speech.nix` і `./modules/flake-services/rt-speech.nix`. На хостах без агрегатора (`SKTOP-NOTE17-NIXOS`, `sktop-nixos-top`, `kira-kiosk`) шаблон той самий. Значення `model` — **alias-и реєстру** підпроєкту 5 (`whisper-large-v3-turbo`, `whisper-small`, `nllb-200-distilled-600M-ct2-int8`, `kokoro-82m-v1.0-onnx`) або абсолютний шлях; довільні HF repo id сервіси не приймають (SP5 D5). `beamSize`/`numBeams` не задаються — device-залежні дефолти Python.
+`configuration.nix` хоста отримує два імпорти: `../../common/modules/rt-speech.nix` і `./modules/flake-services/rt-speech.nix`. На хостах без агрегатора (`NODE-C`, `node-d`, `node-e`) шаблон той самий. Значення `model` — **alias-и реєстру** підпроєкту 5 (`whisper-large-v3-turbo`, `whisper-small`, `nllb-200-distilled-600M-ct2-int8`, `kokoro-82m-v1.0-onnx`) або абсолютний шлях; довільні HF repo id сервіси не приймають (SP5 D5). `beamSize`/`numBeams` не задаються — device-залежні дефолти Python.
 
 `openFirewall = false` — свідомо: Tailscale trust model флоту (`trustedInterfaces = [ "lo" "tailscale0" ]`) — єдиний механізм доступу, другий (per-interface allowedTCPPorts) не додаємо. Перевірка: `networking.firewall.allowedTCPPorts` хоста не містить 8091–8093.
 
-### 5.7 Edge на cyborg (Home Manager)
-Закоментований `inputs.realtime-translation.homeManagerModules.rt-translator` у `machines/cyborg/system.nix` замінюється робочим імпортом з `rt-translator.endpoints.{asr,mt,tts}` і `mode` (опції — overview §4.4). Це остання задача плану, залежить від готовності HM-модуля підпроєкту 2; без неї e2e «мікрофон → переклад → динамік» не доведено.
+### 5.7 Edge на node-a (Home Manager)
+Закоментований `inputs.realtime-translation.homeManagerModules.rt-translator` у `machines/node-a/system.nix` замінюється робочим імпортом з `rt-translator.endpoints.{asr,mt,tts}` і `mode` (опції — overview §4.4). Це остання задача плану, залежить від готовності HM-модуля підпроєкту 2; без неї e2e «мікрофон → переклад → динамік» не доведено.
 
 ### 5.8 CUDA substituter на CUDA-хостах (`common/modules/nix/cuda-substituter.nix`)
 `rt-*-gpu` бандли (і `bench-gpu` підпроєкту 5) збираються з окремого `cudaSupport`-інстансу nixpkgs (SP2 `variant-pkgs.nix`); усі важкі CUDA-пакети є лише в `cache.nixos-cuda.org` (SP5 F7). deploy-rs будує на таргеті (`--remote-build`) як `deploy`, а звичайні користувачі не trusted (`trusted-users = root deploy`) — тому `nixConfig`/`--option extra-substituters` не діють, substituter має бути в **системних** `nix.settings`:
@@ -297,7 +297,7 @@ SP5 harness `system`-gate, параметризований хостом: усі
 6. Перенесення = додати на новому хості (1–5) → перемкнути edge-endpoint → видалити target на старому хості в clusterops + `enable = false` → регенерація registry.
 
 ### 7.5 Приклади (ілюстративні, не рішення)
-- *Приклад* cyborg (RTX 4060 8188 MiB, дисплей на Intel iGPU): виміряний бюджет SP5 — llama ~3.9 + `rt-asr-gpu` (turbo) ~1.3 + `rt-mt-gpu` (NLLB CT2) ~0.9 ≈ 6.1 GiB ≤ 90 % → ASR+MT можуть бути co-located з llama.
+- *Приклад* node-a (RTX 4060 8188 MiB, дисплей на Intel iGPU): виміряний бюджет SP5 — llama ~3.9 + `rt-asr-gpu` (turbo) ~1.3 + `rt-mt-gpu` (NLLB CT2) ~0.9 ≈ 6.1 GiB ≤ 90 % → ASR+MT можуть бути co-located з llama.
 - *Приклад* CPU-бокс із вільними ядрами: `rt-tts-cpu` (Kokoro ORT, ~1.0–1.3 GB RAM).
 - *Приклад* ROCm iGPU (gfx90c): CPU-варіанти, доки spike не дав GO.
 
@@ -307,17 +307,17 @@ Edge (HM) може бути на будь-якій машині з мікроф�
 
 ### 8.1 Порядок (кожен крок — окремий commit у swarm-nix)
 1. **Передумова:** підпроєкт 2 закомічено й запушено в `github:DohuyaMa/realtime-translation` (git — єдиний канал, overview §4.5a); `nix flake show github:DohuyaMa/realtime-translation` показує `overlays.default`, `nixosModules.rt-speech`, `lib.rtSpeech.envLines`; вимоги R1–R5 виконано.
-2. clusterops-виправлення (5.5) + тести → restart `obsidian-django.service` на cyborg і note27 (код Django не в store, nix.md §3).
+2. clusterops-виправлення (5.5) + тести → restart `obsidian-django.service` на node-a і note27 (код Django не в store, nix.md §3).
 3. Прибирання застарілого (§10) — незалежне, можна паралельно з 2.
 4. `flake.nix` input+overlay, generic env hook, llama-міграція → **перевірка drvPath до/після** → commit.
 5. `mkRtSpeechApplication.nix`, 9 (або менше, 5.4) `applications/services/*.nix`, `common/modules/rt-speech.nix` → commit.
-5a. CUDA substituter (§5.8) на cyborg і SKTOP-NOTE27-NIXOS → `nixos-rebuild switch` / `colmena apply` → перевірка `nix config show substituters` → commit. **До** будь-якого `rt-*-gpu` деплою.
-6. Per-host `rt-speech.nix` + імпорти для першого `<host>` (приклад: cyborg, `rt-asr`) → `nix build …toplevel` → commit → `import_infra`.
+5a. CUDA substituter (§5.8) на node-a і NODE-B → `nixos-rebuild switch` / `colmena apply` → перевірка `nix config show substituters` → commit. **До** будь-якого `rt-*-gpu` деплою.
+6. Per-host `rt-speech.nix` + імпорти для першого `<host>` (приклад: node-a, `rt-asr`) → `nix build …toplevel` → commit → `import_infra`.
 7. Service `rt-asr-gpu` + target через API → `generate_infra --regenerate applications/registry.nix` → `nix flake check --no-build` → commit → `import_infra`.
-8. Перший деплой на `<host>` (з контролера після `git pull` swarm-nix): `nix flake update` → commit+push `flake.lock` → `nix flake check` → `sudo nixos-rebuild switch --flake .#cyborg` (self-deploy, nix.md §5; для віддалених хостів — `colmena apply --on <node>`) → `deploy-rs --dry-activate` → `deploy-rs` (CLI або clusterops API deploy) → smoke.
+8. Перший деплой на `<host>` (з контролера після `git pull` swarm-nix): `nix flake update` → commit+push `flake.lock` → `nix flake check` → `sudo nixos-rebuild switch --flake .#node-a` (self-deploy, nix.md §5; для віддалених хостів — `colmena apply --on <node>`) → `deploy-rs --dry-activate` → `deploy-rs` (CLI або clusterops API deploy) → smoke.
 9. Наступні сервіси/хости — за процедурою §7.4 (admission check §7.3).
 10. Фаза B — токен (8.3).
-11. Edge HM на cyborg (5.7), e2e.
+11. Edge HM на node-a (5.7), e2e.
 12. Документація swarm-nix (AGENTS.md machines-таблиця, `machines/README.md`, `.claude/rules/nix.md` §2/§5 «зараз лише llm-*», `context/tasks.md`).
 
 ### 8.2 Colmena перед deploy-rs
@@ -338,7 +338,7 @@ Colmena створює юзера `rt-<svc>`, `/var/lib/rt-<svc>`, юніт з `
 - **Django:** `nix develop ./flake --command bash -c "cd django_api && python -m pytest clusterops/tests/test_nixgen.py clusterops/tests/test_deploy_service.py clusterops/tests/test_hostname_rename.py -v"` — нові тести на importer (rt не перекласифіковується), `_profile_name`, `regenerate_generated_file`, ключ `applications/registry.nix`.
 - **Nix eval:** `nix flake check --no-build`; `nix eval --raw .#deploy.nodes.<host>.profiles.<p>.path.drvPath` для п'яти llama-профілів — ідентичні до/після; `nix eval .#nixosConfigurations.<host>.config.networking.firewall.allowedTCPPorts` — без 8091–8093; навмисно невідповідний `device` дає очікуваний `throw` (перевірка через `nix eval` у scratch-гілці, не коміт).
 - **Build:** `nix build .#nixosConfigurations.<host>.config.system.build.toplevel` для кожного зміненого хоста; профіль rt будується на таргеті (`--remote-build`).
-- **Deploy:** `nix run .#deploy-rs -- .#cyborg.rt-asr-gpu --dry-activate`, потім справжній; `systemctl is-active rt-asr`; `journalctl -u rt-asr -n 50`.
+- **Deploy:** `nix run .#deploy-rs -- .#node-a.rt-asr-gpu --dry-activate`, потім справжній; `systemctl is-active rt-asr`; `journalctl -u rt-asr -n 50`.
 - **Smoke по Tailscale (з іншої машини):** `/health` = 200; `/status` `ready:true` (з очікуванням завантаження моделі); ASR `POST /v1/audio/transcriptions` з wav-файлом; MT `POST /v1/translate`; TTS `POST /v1/audio/speech` → валідний WAV; з LAN-IP — з'єднання відхилено/таймаут; у фазі B — без `Authorization` → 401, з токеном → 200, `/health` без токена → 200.
 - **VRAM/RAM:** на кожному хості з rt-сервісами — живий вимір з завантаженою llama і всіма co-located сервісами під навантаженням ≤ 90 % пристрою (§7.3; той самий поріг, що SP5 `system`-gate).
 
@@ -346,12 +346,12 @@ Colmena створює юзера `rt-<svc>`, `/var/lib/rt-<svc>`, юніт з `
 
 | Артефакт | Дія |
 |---|---|
-| `machines/cyborg/modules/services/realtime-translation.nix` | видалити (не імпортується; посилається на неіснуючий `../../../flake-global/prod/packages.nix`) |
-| `machines/sktop-note27-nixos/modules/realtime-translation.nix` + рядки в `machines/sktop-note27-nixos/README.md:16`, `modules/README.md:11` | видалити файл і згадки |
+| `machines/node-a/modules/services/realtime-translation.nix` | видалити (не імпортується; посилається на неіснуючий `../../../flake-global/prod/packages.nix`) |
+| `machines/node-b/modules/realtime-translation.nix` + рядки в `machines/node-b/README.md:16`, `modules/README.md:11` | видалити файл і згадки |
 | `common/modules/services/wyoming-faster-whisper.nix` + `#./modules/services/wyoming-faster-whisper.nix` у `common/nixos-config.nix` | видалити (Wyoming відхилено як основний шлях, overview §2) |
-| `machines/cyborg/system.nix` закоментовані `rt-translator` рядки | замінити робочим імпортом у Task edge (5.7); до того — видалити |
+| `machines/node-a/system.nix` закоментовані `rt-translator` рядки | замінити робочим імпортом у Task edge (5.7); до того — видалити |
 | `system-conf/todo/todo.md` | видалити **лише** секцію «real-time-transletor на skotop-note27-nixos» (path-input, клонування репо на кожну машину, rsync/USB-варіанти) — вона суперечить git-only розповсюдженню (§5.1); Yggdrasil-секцію лишити |
-| `system-conf/README.md:262-263` (`nix flake lock --update-input realtime-translation` як крок self-deploy cyborg) | замінити на release flow (§5.1): оновлення input — лише `nix flake update realtime-translation` + commit/push lock, не на кожен rebuild; у розділ про deploy-rs додати rt-приклад |
+| `system-conf/README.md:262-263` (`nix flake lock --update-input realtime-translation` як крок self-deploy node-a) | замінити на release flow (§5.1): оновлення input — лише `nix flake update realtime-translation` + commit/push lock, не на кожен rebuild; у розділ про deploy-rs додати rt-приклад |
 | `system-conf/context/tasks.md` Wave 2c RTT-1..4 | замінити посиланням на цей spec/plan (RTT-1/2/3 покриваються, RTT-4 = edge HM) |
 | `django_api/context/technical-debt.md` TD-119 | закрити як superseded (Wyoming не деплоїться; CUDA для speech — всередині `pkgs.rtSpeech`, overlay `common/overlays/cuda.nix` лишається як є під TASK-CLUSTER-07) |
 | `common/nixos-base.nix:12-13` коментар «e.g. wyoming-faster-whisper, TD-119» | переписати без Wyoming |
@@ -384,17 +384,17 @@ Colmena створює юзера `rt-<svc>`, `/var/lib/rt-<svc>`, юніт з `
 | VRAM OOM на хості з co-located llama + rt-* | Admission check §7.3 до і після деплою; драбина SP5 §4.6 (менша модель → CPU → інший хост); llama `idleUnloadTimeout` |
 | Збірка CUDA-бандлів з сорців (немає substituter на таргеті) | §5.8 / Task 7a до першого `rt-*-gpu` деплою |
 | CPU-конкуренція rt-*-cpu з llama на спільному хості (R-CPU) | Admission check §7.3 (RTF), моніторинг; перенесення за §7.4 |
-| relay-латентність до хостів через DERP (приклад: sktop-nixos-top) | ASR бажано на edge-хості/direct-peer; TTS толерантний |
+| relay-латентність до хостів через DERP (приклад: node-d) | ASR бажано на edge-хості/direct-peer; TTS толерантний |
 | Контролери розходяться в ревізії rt (один не зробив `git pull`) | lock у git — єдине джерело; перевірка `locks.nodes."realtime-translation".locked.rev` у плані перед кожним деплоєм; clusterops `deploy()` уже фіксує `git_rev` swarm-nix у `DeployEvent` |
 | `config={}` clobber у `import_all` (знайдено попутно) | Виправляється тим самим пунктом 5.5.1 (не перезаписувати існуючі) |
 
 ## 14. Відкриті питання (рішення прийняті як припущення; власник може перевизначити)
 
 - **Q1** ~~Чи репо публічне?~~ Вирішено (overview §4.5a): публічне, лише `github:`-input. Відкрито лише: чи вводити обов'язкові теги `rt-vX.Y.Z` (`?ref=`) — припущення: ні, достатньо lock-піну.
-- **Q2** Невідомий VRAM/модель GPU на деяких хостах (приклад: SKTOP-NOTE27-NIXOS) — вирішується не тут, а admission check §7.3 при спробі розмістити там сервіс.
+- **Q2** Невідомий VRAM/модель GPU на деяких хостах (приклад: NODE-B) — вирішується не тут, а admission check §7.3 при спробі розмістити там сервіс.
 - **Q3** ~~Чи збирається CTranslate2-ROCm~~ — збірка штатна (nixpkgs `rocmSupport`, C1); відкрито лише, чи стабільно працює на gfx90c під `HSA_OVERRIDE_GFX_VERSION=9.0.0` (SP5 Task 22). Припущення: ROCm-хости використовують `-cpu` до GO.
 - **Q4** Чи прийнятно, що повний `nix flake check` (правило власника перед деплоєм) тепер будує rt-бандли? Припущення: для rt-деплоїв достатньо `--no-build` + `--remote-build`; потрібне підтвердження власника.
 - **Q5** Чи має збереження/зміна Service чи target у clusterops **автоматично** перегенеровувати `applications/registry.nix` (зараз — ніхто, лише hostname rename)? Припущення: поки ручний виклик `generate_infra --regenerate`; автоматизація — окрема задача clusterops.
 - **Q6** MagicDNS vs Tailscale-IP для edge-endpoint-ів. Припущення: IP, як у llama-конфігах.
-- **Q7** Edge — будь-яка машина з мікрофоном і HM (приклади: cyborg, kira-kiosk); не фіксується.
+- **Q7** Edge — будь-яка машина з мікрофоном і HM (приклади: node-a, node-e); не фіксується.
 - **Q8** Чи вмикати токен (фаза B) до того, як sops-поставка має бодай один робочий прецедент у флоті? Припущення: так, rt — перший споживач; якщо хост не має pubkey-рядка — лишається у фазі A явно.

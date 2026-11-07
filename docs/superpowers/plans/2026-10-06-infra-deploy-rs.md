@@ -10,14 +10,14 @@
 
 **Tech Stack:** Nix flakes (nixos-unstable), deploy-rs, colmena, NixOS modules, sops-nix; Django 5 + DRF (clusterops), pytest-django.
 
-**Spec:** `/home/dmaslo/repos/real-time-transletor/docs/superpowers/specs/2026-10-06-infra-deploy-rs-design.md` (далі «spec»); контракт — `/home/dmaslo/repos/real-time-transletor/docs/superpowers/specs/2026-10-06-distributed-speech-services-overview.md` («overview»).
+**Spec:** `~/repos/real-time-transletor/docs/superpowers/specs/2026-10-06-infra-deploy-rs-design.md` (далі «spec»); контракт — `~/repos/real-time-transletor/docs/superpowers/specs/2026-10-06-distributed-speech-services-overview.md` («overview»).
 
 ## Global Constraints
 
 - Імена/порти/шляхи: `rt-asr`:8091:`/var/lib/rt-asr`, `rt-mt`:8092:`/var/lib/rt-mt`, `rt-tts`:8093:`/var/lib/rt-tts`; профілі/Service: `rt-{asr,mt,tts}-{cpu,gpu,rocm}`; variant→device: `cpu→cpu`, `gpu→cuda`, `rocm→rocm` (overview §4.1).
 - rt-код потрапляє в інфру **лише** як `realtime-translation.url = "github:DohuyaMa/realtime-translation"` з ревізією в закоміченому `system-conf/flake.lock`. Жодних `path:`/`git+file:` inputs і `--override-input` ні в файлах, ні в командах деплою (overview §4.5a). Release: push rt → `nix flake update realtime-translation` → commit+push `flake.lock` → `git pull` на контролері → deploy.
 - `applications/registry.nix`, `machines/inventory.nix`, `machines/*/secrets*.{yaml,nix}` — AUTO-GENERATED; руками не редагувати, лише через clusterops.
-- Перед будь-яким деплоєм: `nix flake update` → `nix flake check` (або `--no-build`, spec Q4) → commit lock → деплой (`.claude/rules/nix.md` §5). Збірка — на таргеті (`--remote-build`, `--build-on-target`). Self-deploy cyborg — `sudo nixos-rebuild switch --flake .#cyborg`, не colmena.
+- Перед будь-яким деплоєм: `nix flake update` → `nix flake check` (або `--no-build`, spec Q4) → commit lock → деплой (`.claude/rules/nix.md` §5). Збірка — на таргеті (`--remote-build`, `--build-on-target`). Self-deploy node-a — `sudo nixos-rebuild switch --flake .#node-a`, не colmena.
 - Порядок на хості: colmena/nixos-rebuild (модуль) **до** першого deploy-rs.
 - Секрети — лише файлом (clusterops `Secret`, delivery sops); ніколи в Nix store/git.
 - Firewall: `openFirewall = false`, `host = "0.0.0.0"`; доступ лише через trusted `tailscale0` (`common/modules/security/firewall.nix`).
@@ -32,7 +32,7 @@
 2. **Рефакторинг env-hook міняє llama** — очікується незмінний `drvPath` п'яти llama-профілів і toplevel п'яти хостів; перевірка в Task 5 Step 7 (diff baseline).
 3. **Хост у registry, але `services.rtSpeech.<svc>` вимкнено / інший `device` / `host` = tailscale-IP** — очікується eval-`throw` з іменем хоста, не тихий деплой; перевірка в Task 7 Step 6.
 4. **Модуль відкриває 8091–8093 на всіх інтерфейсах** — очікується, що `networking.firewall.allowedTCPPorts` хоста їх не містить, а з LAN-IP порт недоступний; Task 7 Step 5 і Task 9 Step 8.
-5. **Контролер з іншою ревізією rt або lock з `path:`** — очікується `type = github` і однаковий `rev` на cyborg і SKTOP-NOTE27-NIXOS; Task 5 Step 8 і Task 9 Step 1.
+5. **Контролер з іншою ревізією rt або lock з `path:`** — очікується `type = github` і однаковий `rev` на node-a і NODE-B; Task 5 Step 8 і Task 9 Step 1.
 
 ---
 
@@ -58,15 +58,15 @@
 | `system-conf/common/modules/rt-speech.nix` | Create | імпорт `inputs.realtime-translation.nixosModules.rt-speech` |
 | `system-conf/common/modules/nix/cuda-substituter.nix` | Create | `cache.nixos-cuda.org` у системних `nix.settings` CUDA-хостів (Task 7a) |
 | `system-conf/machines/<cuda-host>/configuration.nix` | Modify | імпорт `cuda-substituter.nix` (Task 7a; кожен CUDA-хост) |
-| `system-conf/machines/{cyborg,sktop-nixos-top}/modules/flake-services/rt-speech.nix` (+ fallback MT: `sktop-note27-nixos` або `kira-kiosk`) | Create | per-host `services.rtSpeech.*` |
-| `system-conf/machines/{cyborg,sktop-nixos-top}/configuration.nix` (+ fallback MT-хост) | Modify | 2 імпорти |
-| `system-conf/machines/cyborg/system.nix` | Modify | прибрати стару HM-згадку (Task 4), edge HM (Task 12) |
+| `system-conf/machines/{node-a,node-d}/modules/flake-services/rt-speech.nix` (+ fallback MT: `node-b` або `node-e`) | Create | per-host `services.rtSpeech.*` |
+| `system-conf/machines/{node-a,node-d}/configuration.nix` (+ fallback MT-хост) | Modify | 2 імпорти |
+| `system-conf/machines/node-a/system.nix` | Modify | прибрати стару HM-згадку (Task 4), edge HM (Task 12) |
 | застарілі артефакти (spec §10) | Delete/Modify | Task 4 |
 | `system-conf/AGENTS.md`, `system-conf/machines/README.md`, `.claude/rules/nix.md`, `system-conf/README.md`, `system-conf/context/tasks.md` | Modify | документація фактів, що змінились |
 
 Змінні оболонки, що використовуються далі (визначати на початку кожної shell-сесії; `TOKEN`/`API`/`SVC` — з Task 8 Step 1–2):
 ```bash
-SN=/home/dmaslo/repos/swarm-nix
+SN=~/repos/swarm-nix
 SC=$SN/system-conf
 DEVSH() { (cd "$SN" && nix develop ./flake --command bash -c "cd django_api && $*"); }
 ```
@@ -380,8 +380,8 @@ wrote a stray system-conf/registry.nix. Hostname-rename's targeted regen is
 now NixGenerator.regenerate_generated_file, reused by the new CLI flag
 (which never calls generate_nix_files)."
 git switch main && git merge --ff-only rt-speech-clusterops && git push
-sudo systemctl restart obsidian-django.service            # cyborg (code runs from checkout)
-ssh SKTOP-NOTE27-NIXOS 'cd ~/repos/swarm-nix && git pull --ff-only && sudo systemctl restart obsidian-django.service'
+sudo systemctl restart obsidian-django.service            # node-a (code runs from checkout)
+ssh NODE-B 'cd ~/repos/swarm-nix && git pull --ff-only && sudo systemctl restart obsidian-django.service'
 ```
 Expected: `systemctl is-active obsidian-django.service` = `active` на обох. (Шлях checkout-у на note27 перевірити: `systemctl cat obsidian-django.service | grep WorkingDirectory`.)
 
@@ -396,16 +396,16 @@ cd $SN && git switch -c rt-speech-infra
 ### Task 4: Прибрати застарілі rt/wyoming-артефакти
 
 **Files:**
-- Delete: `system-conf/machines/cyborg/modules/services/realtime-translation.nix`, `system-conf/machines/sktop-note27-nixos/modules/realtime-translation.nix`, `system-conf/common/modules/services/wyoming-faster-whisper.nix`
-- Modify: `system-conf/common/nixos-config.nix:12`, `system-conf/common/nixos-base.nix:11-13`, `system-conf/machines/cyborg/system.nix:11-18`, `system-conf/machines/sktop-note27-nixos/README.md:16`, `system-conf/machines/sktop-note27-nixos/modules/README.md:11`, `system-conf/todo/todo.md:1-91`, `system-conf/README.md:261-264`, `system-conf/context/tasks.md` (Wave 2c), `django_api/context/technical-debt.md` (TD-119)
+- Delete: `system-conf/machines/node-a/modules/services/realtime-translation.nix`, `system-conf/machines/node-b/modules/realtime-translation.nix`, `system-conf/common/modules/services/wyoming-faster-whisper.nix`
+- Modify: `system-conf/common/nixos-config.nix:12`, `system-conf/common/nixos-base.nix:11-13`, `system-conf/machines/node-a/system.nix:11-18`, `system-conf/machines/node-b/README.md:16`, `system-conf/machines/node-b/modules/README.md:11`, `system-conf/todo/todo.md:1-91`, `system-conf/README.md:261-264`, `system-conf/context/tasks.md` (Wave 2c), `django_api/context/technical-debt.md` (TD-119)
 
-**Interfaces:** нічого не споживає; після задачі в swarm-nix немає згадок `realtime-translation.nix`, `wyoming-faster-whisper.nix`, `path:/home/dmaslo/repos/real-time-transletor`.
+**Interfaces:** нічого не споживає; після задачі в swarm-nix немає згадок `realtime-translation.nix`, `wyoming-faster-whisper.nix`, `path:~/repos/real-time-transletor`.
 
 - [ ] **Step 1: Baseline eval (поведінка хостів не має змінитись)**
 
 ```bash
 mkdir -p /tmp/rt-infra-baseline && cd $SC
-for h in cyborg SKTOP-NOTE27-NIXOS SKTOP-NOTE17-NIXOS sktop-nixos-top kira-kiosk; do
+for h in node-a NODE-B NODE-C node-d node-e; do
   echo "$h $(nix eval --raw ".#nixosConfigurations.\"$h\".config.system.build.toplevel.drvPath")"
 done > /tmp/rt-infra-baseline/toplevel-before-cleanup.txt
 ```
@@ -413,8 +413,8 @@ done > /tmp/rt-infra-baseline/toplevel-before-cleanup.txt
 - [ ] **Step 2: Видалити файли**
 
 ```bash
-cd $SN && git rm system-conf/machines/cyborg/modules/services/realtime-translation.nix \
-  system-conf/machines/sktop-note27-nixos/modules/realtime-translation.nix \
+cd $SN && git rm system-conf/machines/node-a/modules/services/realtime-translation.nix \
+  system-conf/machines/node-b/modules/realtime-translation.nix \
   system-conf/common/modules/services/wyoming-faster-whisper.nix
 ```
 
@@ -428,15 +428,15 @@ cd $SN && git rm system-conf/machines/cyborg/modules/services/realtime-translati
     # Speech services (rt-asr/rt-mt/rt-tts) ship their own CUDA builds via
     # pkgs.rtSpeech (flake.nix overlay), not via this file.
     ```
-  - `machines/cyborg/system.nix`: блок `home-manager.users.dmaslo` →
+  - `machines/node-a/system.nix`: блок `home-manager.users.alice` →
     ```nix
-      home-manager.users.dmaslo = {
+      home-manager.users.alice = {
         imports = [ ./home/default.nix ];
       };
     ```
   - note27 `README.md:16` і `modules/README.md:11`: видалити рядок `realtime-translation.nix`.
   - `todo/todo.md`: видалити все від `# TODO: real-time-transletor на skotop-note27-nixos` до рядка перед `# Yggdrasil mesh — PoC та крос-провайдерне з'єднання` (разом із `---`-роздільником); Yggdrasil-секцію не чіпати.
-  - `README.md:261-264`: прибрати `# 1. Оновити lock (обов'язково!)` + `nix flake lock --update-input realtime-translation` + `# 2.`-префікс, лишивши `sudo nixos-rebuild switch --flake .#cyborg`.
+  - `README.md:261-264`: прибрати `# 1. Оновити lock (обов'язково!)` + `nix flake lock --update-input realtime-translation` + `# 2.`-префікс, лишивши `sudo nixos-rebuild switch --flake .#node-a`.
   - `context/tasks.md` Wave 2c: замінити тіло RTT-1..4 на
     ```markdown
     > **Superseded (2026-10-06):** speech services are rt-asr/rt-mt/rt-tts deploy-rs apps —
@@ -450,9 +450,9 @@ cd $SN && git rm system-conf/machines/cyborg/modules/services/realtime-translati
 - [ ] **Step 4: Verify**
 
 ```bash
-cd $SN && grep -rn "wyoming-faster-whisper\|realtime-translation.nix\|update-input realtime-translation\|path:/home/dmaslo/repos/real-time-transletor" \
+cd $SN && grep -rn "wyoming-faster-whisper\|realtime-translation.nix\|update-input realtime-translation\|path:~/repos/real-time-transletor" \
   --include=*.nix --include=*.md system-conf django_api/context .claude | grep -v "docs/superpowers" ; echo "exit=$?"
-cd $SC && for h in cyborg SKTOP-NOTE27-NIXOS SKTOP-NOTE17-NIXOS sktop-nixos-top kira-kiosk; do
+cd $SC && for h in node-a NODE-B NODE-C node-d node-e; do
   echo "$h $(nix eval --raw ".#nixosConfigurations.\"$h\".config.system.build.toplevel.drvPath")"
 done | diff /tmp/rt-infra-baseline/toplevel-before-cleanup.txt - && echo IDENTICAL
 python3 $SN/scripts/check_instruction_budget.py
@@ -499,11 +499,11 @@ Expected: `variants` = `{ asr = [cpu gpu rocm]; mt = [cpu gpu rocm]; tts = [cpu 
 
 ```bash
 cd $SC
-for p in kira-kiosk/llm-cpu sktop-nixos-top/llm-cpu cyborg/llm-gpu SKTOP-NOTE27-NIXOS/llm-gpu SKTOP-NOTE17-NIXOS/llm-rocm; do
+for p in node-e/llm-cpu node-d/llm-cpu node-a/llm-gpu NODE-B/llm-gpu NODE-C/llm-rocm; do
   h=${p%/*}; a=${p#*/}
   echo "$p $(nix eval --raw ".#deploy.nodes.\"$h\".profiles.\"$a\".path.drvPath")"
 done > /tmp/rt-infra-baseline/llama-before.txt
-for h in cyborg SKTOP-NOTE27-NIXOS SKTOP-NOTE17-NIXOS sktop-nixos-top kira-kiosk; do
+for h in node-a NODE-B NODE-C node-d node-e; do
   echo "$h $(nix eval --raw ".#nixosConfigurations.\"$h\".config.system.build.toplevel.drvPath")"
 done > /tmp/rt-infra-baseline/toplevel-before.txt
 ```
@@ -513,7 +513,7 @@ done > /tmp/rt-infra-baseline/toplevel-before.txt
 ```nix
     # Speech services (rt-asr/rt-mt/rt-tts). Consumed ONLY from git: the
     # revision is pinned in flake.lock and must be committed — every deploy
-    # controller (cyborg, SKTOP-NOTE27-NIXOS) resolves the same rev. Never a
+    # controller (node-a, NODE-B) resolves the same rev. Never a
     # path:/git+file: input or --override-input (overview §4.5a).
     # Release: push there -> `nix flake update realtime-translation` -> commit lock.
     realtime-translation = {
@@ -608,11 +608,11 @@ Expected: PASS (лише відомі warnings про невідомий output 
 
 ```bash
 cd $SC
-for p in kira-kiosk/llm-cpu sktop-nixos-top/llm-cpu cyborg/llm-gpu SKTOP-NOTE27-NIXOS/llm-gpu SKTOP-NOTE17-NIXOS/llm-rocm; do
+for p in node-e/llm-cpu node-d/llm-cpu node-a/llm-gpu NODE-B/llm-gpu NODE-C/llm-rocm; do
   h=${p%/*}; a=${p#*/}
   echo "$p $(nix eval --raw ".#deploy.nodes.\"$h\".profiles.\"$a\".path.drvPath")"
 done | diff /tmp/rt-infra-baseline/llama-before.txt - && echo LLAMA-IDENTICAL
-for h in cyborg SKTOP-NOTE27-NIXOS SKTOP-NOTE17-NIXOS sktop-nixos-top kira-kiosk; do
+for h in node-a NODE-B NODE-C node-d node-e; do
   echo "$h $(nix eval --raw ".#nixosConfigurations.\"$h\".config.system.build.toplevel.drvPath")"
 done | diff /tmp/rt-infra-baseline/toplevel-before.txt - && echo TOPLEVEL-IDENTICAL
 ```
@@ -762,21 +762,21 @@ cd $SN && git add system-conf/applications system-conf/common/modules/rt-speech.
 git commit -m "feat(system-conf): rt-speech deploy-rs app builder and per-Service app files"
 ```
 
-### Task 7: Перший per-host конфіг — `services.rtSpeech.<svc>` на `<host>` (приклад нижче: cyborg, `rt-asr-gpu`)
+### Task 7: Перший per-host конфіг — `services.rtSpeech.<svc>` на `<host>` (приклад нижче: node-a, `rt-asr-gpu`)
 
 **Files:**
-- Create: `system-conf/machines/cyborg/modules/flake-services/rt-speech.nix`
-- Modify: `system-conf/machines/cyborg/configuration.nix` (imports)
+- Create: `system-conf/machines/node-a/modules/flake-services/rt-speech.nix`
+- Modify: `system-conf/machines/node-a/configuration.nix` (imports)
 
 **Interfaces:**
 - Consumes: `common/modules/rt-speech.nix` (Task 6); module options overview §4.4.
-- Produces: `nixosConfigurations.cyborg.config.services.rtSpeech.asr` (enable, device `cuda`, host `0.0.0.0`) — споживається `envLinesFor` для профілю `cyborg.rt-asr-gpu`.
+- Produces: `nixosConfigurations.node-a.config.services.rtSpeech.asr` (enable, device `cuda`, host `0.0.0.0`) — споживається `envLinesFor` для профілю `node-a.rt-asr-gpu`.
 
 - [ ] **Step 1: Per-host файл** — `model` — alias реєстру підпроєкту 5 (`docs/superpowers/specs/2026-10-06-model-optimization-design.md` §4.3/§4.8; довільні HF id сервіс не приймає, SP5 D5): `"whisper-large-v3-turbo"` / `"int8_float16"` (або виміряне рішення SP5 Task 19, напр. `whisper-small`):
 
 ```nix
-# system-conf/machines/cyborg/modules/flake-services/rt-speech.nix
-# Speech services on cyborg (deploy-rs app: rt-asr-gpu).
+# system-conf/machines/node-a/modules/flake-services/rt-speech.nix
+# Speech services on node-a (deploy-rs app: rt-asr-gpu).
 # NOTE: deliberately no top-level `enable` — flake-services/default.nix only
 # forwards systemd.services/timers/deployment.keys of files with
 # `enable = true` and would silently drop services.rtSpeech. This is a real
@@ -800,7 +800,7 @@ git commit -m "feat(system-conf): rt-speech deploy-rs app builder and per-Servic
 }
 ```
 
-- [ ] **Step 2: Імпорти** — у `machines/cyborg/configuration.nix` після `../../common/modules/llm/llama-service.nix`:
+- [ ] **Step 2: Імпорти** — у `machines/node-a/configuration.nix` після `../../common/modules/llm/llama-service.nix`:
 
 ```nix
     ../../common/modules/rt-speech.nix
@@ -812,23 +812,23 @@ git commit -m "feat(system-conf): rt-speech deploy-rs app builder and per-Servic
 
 - [ ] **Step 3: Build toplevel**
 
-Run: `cd $SC && git add -A machines/cyborg && nix build --no-link .#nixosConfigurations.cyborg.config.system.build.toplevel`
+Run: `cd $SC && git add -A machines/node-a && nix build --no-link .#nixosConfigurations.node-a.config.system.build.toplevel`
 Expected: успіх (rt-пакети в toplevel не входять — лише юніт з `ExecStart` на `/var/lib/rt-asr/current`).
 
 - [ ] **Step 4: Unit shape**
 
 ```bash
 cd $SC
-nix eval --json .#nixosConfigurations.cyborg.config.systemd.services.rt-asr.serviceConfig.EnvironmentFile
-nix eval --json .#nixosConfigurations.cyborg.config.systemd.services.rt-asr.unitConfig
-nix eval --json .#nixosConfigurations.cyborg.config.users.users.rt-asr.isSystemUser
+nix eval --json .#nixosConfigurations.node-a.config.systemd.services.rt-asr.serviceConfig.EnvironmentFile
+nix eval --json .#nixosConfigurations.node-a.config.systemd.services.rt-asr.unitConfig
+nix eval --json .#nixosConfigurations.node-a.config.users.users.rt-asr.isSystemUser
 ```
 Expected: `EnvironmentFile` містить `"-/var/lib/rt-asr/current/env"`; `unitConfig.ConditionPathExists` вказує в `/var/lib/rt-asr/current/…` (R5); `true`. Відсутність `ConditionPathExists` → issue в rt-репо (R5), не обходити тут.
 
 - [ ] **Step 5: Firewall не відкрито глобально**
 
-Run: `cd $SC && nix eval --json .#nixosConfigurations.cyborg.config.networking.firewall.allowedTCPPorts`
-Expected: той самий список, що `git -C $SN stash && nix eval --json .#nixosConfigurations.cyborg.config.networking.firewall.allowedTCPPorts; git -C $SN stash pop` (стан до Step 1–2), і **без** `8091`.
+Run: `cd $SC && nix eval --json .#nixosConfigurations.node-a.config.networking.firewall.allowedTCPPorts`
+Expected: той самий список, що `git -C $SN stash && nix eval --json .#nixosConfigurations.node-a.config.networking.firewall.allowedTCPPorts; git -C $SN stash pop` (стан до Step 1–2), і **без** `8091`.
 
 - [ ] **Step 6: Eval-перевірки `envLinesFor` (Review Focus 3)**
 
@@ -838,7 +838,7 @@ cd $SC && nix eval --json --impure --expr '
       pkgs = import sc.inputs.nixpkgs { system = "x86_64-linux"; config.allowUnfree = true;
                                         overlays = [ sc.inputs.realtime-translation.overlays.default ]; };
       app = import ./applications/services/rt-asr-gpu.nix { inherit pkgs; lib = pkgs.lib; };
-      real = sc.nixosConfigurations.cyborg.config;
+      real = sc.nixosConfigurations.node-a.config;
       with_ = patch: real // { services = real.services // { rtSpeech = real.services.rtSpeech // {
                  asr = real.services.rtSpeech.asr // patch; }; }; };
       ok = app.envLinesFor real;
@@ -847,7 +847,7 @@ cd $SC && nix eval --json --impure --expr '
     portOverride = builtins.elem "RT_PORT=9191" (app.envLinesFor (with_ { port = 9191; }));
     disabled = (builtins.tryEval (app.envLinesFor (with_ { enable = false; }))).success;
     wrongDevice = (builtins.tryEval (app.envLinesFor (with_ { device = "cpu"; }))).success;
-    tailscaleBind = (builtins.tryEval (app.envLinesFor (with_ { host = "100.69.30.96"; }))).success;
+    tailscaleBind = (builtins.tryEval (app.envLinesFor (with_ { host = "192.0.2.1"; }))).success;
   }'
 ```
 Expected: `{"disabled":false,"hasPort":true,"portOverride":true,"tailscaleBind":false,"wrongDevice":false}`. (`portOverride` залежить від того, що `envLines` рендерить `port` з cfg — R2.)
@@ -855,11 +855,11 @@ Expected: `{"disabled":false,"hasPort":true,"portOverride":true,"tailscaleBind":
 - [ ] **Step 7: Commit + import у clusterops**
 
 ```bash
-cd $SN && git add system-conf/machines/cyborg
-git commit -m "feat(cyborg): enable rt-asr (CUDA) speech service module"
+cd $SN && git add system-conf/machines/node-a
+git commit -m "feat(node-a): enable rt-asr (CUDA) speech service module"
 DEVSH "python manage.py import_infra"
 ```
-Expected: `import_infra` завершується `Done (…)`; у `/cluster/config/?tab=artifacts` файли cyborg — не `divergent`.
+Expected: `import_infra` завершується `Done (…)`; у `/cluster/config/?tab=artifacts` файли node-a — не `divergent`.
 
 ### Task 7a: CUDA substituter `cache.nixos-cuda.org` на CUDA-хостах (до першого `rt-*-gpu` деплою)
 
@@ -867,11 +867,11 @@ Expected: `import_infra` завершується `Done (…)`; у `/cluster/con
 
 **Files:**
 - Create: `system-conf/common/modules/nix/cuda-substituter.nix`
-- Modify: `system-conf/machines/cyborg/configuration.nix`, `system-conf/machines/sktop-note27-nixos/configuration.nix` (imports)
+- Modify: `system-conf/machines/node-a/configuration.nix`, `system-conf/machines/node-b/configuration.nix` (imports)
 
-**Interfaces:** Produces: `nix.settings.extra-substituters ∋ https://cache.nixos-cuda.org` (+ ключ) на cyborg і SKTOP-NOTE27-NIXOS. Не змінює llama-профілі (лише toplevel цих двох хостів).
+**Interfaces:** Produces: `nix.settings.extra-substituters ∋ https://cache.nixos-cuda.org` (+ ключ) на node-a і NODE-B. Не змінює llama-профілі (лише toplevel цих двох хостів).
 
-Задача незалежна від Tasks 5–7 і може виконуватись раніше (overview §6 крок 1∥ — потрібна SP5 `bench-gpu`). Виконується для **кожного** CUDA-хоста (`<cuda-host>`; нижче приклад — cyborg і SKTOP-NOTE27-NIXOS). Якщо `/tmp/rt-infra-baseline/llama-before.txt` ще не існує — спершу виконати Task 5 Step 2 (baseline) на поточному `main`.
+Задача незалежна від Tasks 5–7 і може виконуватись раніше (overview §6 крок 1∥ — потрібна SP5 `bench-gpu`). Виконується для **кожного** CUDA-хоста (`<cuda-host>`; нижче приклад — node-a і NODE-B). Якщо `/tmp/rt-infra-baseline/llama-before.txt` ще не існує — спершу виконати Task 5 Step 2 (baseline) на поточному `main`.
 
 - [ ] **Step 1: Модуль**
 
@@ -890,14 +890,14 @@ Expected: `import_infra` завершується `Done (…)`; у `/cluster/con
   ];
 }
 ```
-Імпорт `../../common/modules/nix/cuda-substituter.nix` у `machines/cyborg/configuration.nix` і `machines/sktop-note27-nixos/configuration.nix` (поруч з іншими `common/modules`).
+Імпорт `../../common/modules/nix/cuda-substituter.nix` у `machines/node-a/configuration.nix` і `machines/node-b/configuration.nix` (поруч з іншими `common/modules`).
 
 - [ ] **Step 2: Eval + llama незмінна**
 
 ```bash
-cd $SC && git add -A common/modules/nix machines/cyborg machines/sktop-note27-nixos
-nix eval --json .#nixosConfigurations.cyborg.config.nix.settings.extra-substituters
-for p in kira-kiosk/llm-cpu sktop-nixos-top/llm-cpu cyborg/llm-gpu SKTOP-NOTE27-NIXOS/llm-gpu SKTOP-NOTE17-NIXOS/llm-rocm; do
+cd $SC && git add -A common/modules/nix machines/node-a machines/node-b
+nix eval --json .#nixosConfigurations.node-a.config.nix.settings.extra-substituters
+for p in node-e/llm-cpu node-d/llm-cpu node-a/llm-gpu NODE-B/llm-gpu NODE-C/llm-rocm; do
   h=${p%/*}; a=${p#*/}; echo "$p $(nix eval --raw ".#deploy.nodes.\"$h\".profiles.\"$a\".path.drvPath")"
 done | diff /tmp/rt-infra-baseline/llama-before.txt - && echo LLAMA-IDENTICAL
 ```
@@ -907,9 +907,9 @@ Expected: список містить `https://cache.nixos-cuda.org`; `LLAMA-IDE
 
 ```bash
 cd $SN && git commit -m "feat(nix): cache.nixos-cuda.org substituter on CUDA hosts (rt-*-gpu bundles)" && git push
-cd $SC && sudo nixos-rebuild switch --flake .#cyborg
-nix run .#colmena -- apply --on SKTOP-NOTE27-NIXOS
-nix config show substituters; ssh SKTOP-NOTE27-NIXOS nix config show substituters
+cd $SC && sudo nixos-rebuild switch --flake .#node-a
+nix run .#colmena -- apply --on NODE-B
+nix config show substituters; ssh NODE-B nix config show substituters
 DEVSH "python manage.py import_infra"
 ```
 Expected: обидва виводи містять `https://cache.nixos-cuda.org`. Далі Task 9 Step 3 (`--dry-activate`) має тягнути CUDA-пакети з кешу, а не збирати.
@@ -922,13 +922,13 @@ Expected: обидва виводи містять `https://cache.nixos-cuda.org
 
 **Interfaces:**
 - Consumes: API F8; `generate_infra --regenerate` (Task 3); `applications/services/rt-asr-gpu.nix` (Task 6).
-- Produces: registry-ключ `"rt-asr-gpu"` з target `cyborg` → `deploy.nodes.cyborg.profiles."rt-asr-gpu"`.
+- Produces: registry-ключ `"rt-asr-gpu"` з target `node-a` → `deploy.nodes.node-a.profiles."rt-asr-gpu"`.
 
 - [ ] **Step 1: Токен і pk вузла**
 
 ```bash
 TOKEN=$(DEVSH "python manage.py shell -c \"from rest_framework.authtoken.models import Token; from django.contrib.auth import get_user_model; u=get_user_model().objects.filter(is_superuser=True).order_by('pk').first(); print(Token.objects.get_or_create(user=u)[0].key)\"" | tail -1)
-NODE=$(DEVSH "python manage.py shell -c \"from clusterops.models import Node; print(Node.objects.get(name='cyborg').pk)\"" | tail -1)
+NODE=$(DEVSH "python manage.py shell -c \"from clusterops.models import Node; print(Node.objects.get(name='node-a').pk)\"" | tail -1)
 API=http://127.0.0.1:8000/api/clusterops
 ```
 
@@ -945,7 +945,7 @@ SVC=$(curl -sf -H "Authorization: Token $TOKEN" -H 'Content-Type: application/js
 curl -sf -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' -X POST $API/services/$SVC/targets/ \
   -d "{\"node\": $NODE, \"ssh_user\": \"deploy\", \"target_user\": \"root\"}" | jq .
 ```
-Expected: `SVC` — число; target `{"service_name":"rt-asr-gpu","node_name":"cyborg",…}`.
+Expected: `SVC` — число; target `{"service_name":"rt-asr-gpu","node_name":"node-a",…}`.
 
 - [ ] **Step 3: Регенерувати registry**
 
@@ -955,7 +955,7 @@ Expected: diff = лише новий блок
   "rt-asr-gpu" = {
     app = import ./services/rt-asr-gpu.nix { inherit pkgs lib; };
     deploy.targets = [
-      { hostname = "cyborg"; sshUser = "deploy"; user = "root"; }
+      { hostname = "node-a"; sshUser = "deploy"; user = "root"; }
     ];
   };
 ```
@@ -965,18 +965,18 @@ Expected: diff = лише новий блок
 
 ```bash
 cd $SC && nix flake check --no-build
-nix eval --raw '.#deploy.nodes.cyborg.profiles."rt-asr-gpu".path.drvPath'
-nix eval --json .#deploy.nodes.cyborg.profiles --apply builtins.attrNames
+nix eval --raw '.#deploy.nodes.node-a.profiles."rt-asr-gpu".path.drvPath'
+nix eval --json .#deploy.nodes.node-a.profiles --apply builtins.attrNames
 ```
 Expected: check PASS; drvPath друкується; профілі `["llm-gpu","rt-asr-gpu"]`.
 
-- [ ] **Step 5: Документація фактів, що змінились** — у `.claude/rules/nix.md` §2 `зараз лише llm-cpu/llm-gpu/llm-rocm` → `llm-cpu/llm-gpu/llm-rocm і rt-{asr,mt,tts}-<variant> (applications/services/, builder applications/lib/mkRtSpeechApplication.nix; модуль — nixosModules.rt-speech з github:DohuyaMa/realtime-translation)`; §5 `(llm-*)` → `(llm-*, rt-*)`; у `system-conf/AGENTS.md` колонку deploy-rs app рядка `cyborg` → `llm-gpu`, `rt-asr-gpu`; у `machines/README.md` Deploy Methods рядок cyborg доповнити `deploy-rs .#cyborg.rt-asr-gpu`. Потім `python3 $SN/scripts/check_instruction_budget.py` → OK.
+- [ ] **Step 5: Документація фактів, що змінились** — у `.claude/rules/nix.md` §2 `зараз лише llm-cpu/llm-gpu/llm-rocm` → `llm-cpu/llm-gpu/llm-rocm і rt-{asr,mt,tts}-<variant> (applications/services/, builder applications/lib/mkRtSpeechApplication.nix; модуль — nixosModules.rt-speech з github:DohuyaMa/realtime-translation)`; §5 `(llm-*)` → `(llm-*, rt-*)`; у `system-conf/AGENTS.md` колонку deploy-rs app рядка `node-a` → `llm-gpu`, `rt-asr-gpu`; у `machines/README.md` Deploy Methods рядок node-a доповнити `deploy-rs .#node-a.rt-asr-gpu`. Потім `python3 $SN/scripts/check_instruction_budget.py` → OK.
 
 - [ ] **Step 6: Commit, merge, push**
 
 ```bash
 cd $SN && git add system-conf/applications/registry.nix .claude/rules/nix.md system-conf/AGENTS.md system-conf/machines/README.md
-git commit -m "feat(registry): add rt-asr-gpu -> cyborg (generated by clusterops NixGen)"
+git commit -m "feat(registry): add rt-asr-gpu -> node-a (generated by clusterops NixGen)"
 git switch main && git merge --ff-only rt-speech-infra && git push
 DEVSH "python manage.py import_infra"
 ```
@@ -985,11 +985,11 @@ DEVSH "python manage.py import_infra"
 
 ## Phase 3 — Deploy & verify
 
-### Task 9: Перший деплой на `<host>` і smoke (приклад: `rt-asr-gpu` @ cyborg)
+### Task 9: Перший деплой на `<host>` і smoke (приклад: `rt-asr-gpu` @ node-a)
 
 **Files:** лише `system-conf/flake.lock` (оновлення перед деплоєм).
 
-**Interfaces:** Consumes: `deploy.nodes.cyborg.profiles."rt-asr-gpu"`; `services.rtSpeech.asr` на cyborg.
+**Interfaces:** Consumes: `deploy.nodes.node-a.profiles."rt-asr-gpu"`; `services.rtSpeech.asr` на node-a.
 
 - [ ] **Step 1: Release-sync і консистентність контролерів (Review Focus 5)**
 
@@ -997,23 +997,23 @@ DEVSH "python manage.py import_infra"
 cd $SN && git pull --ff-only && cd $SC && nix flake update && nix flake check --no-build
 git -C $SN add system-conf/flake.lock && git -C $SN commit -m "chore(flake): nix flake update" && git -C $SN push
 nix flake metadata --json | jq -r '.locks.nodes."realtime-translation".locked | "\(.type) \(.rev)"'
-ssh SKTOP-NOTE27-NIXOS 'cd ~/repos/swarm-nix && git pull --ff-only && cd system-conf && nix flake metadata --json | jq -r ".locks.nodes.\"realtime-translation\".locked | \"\(.type) \(.rev)\""'
+ssh NODE-B 'cd ~/repos/swarm-nix && git pull --ff-only && cd system-conf && nix flake metadata --json | jq -r ".locks.nodes.\"realtime-translation\".locked | \"\(.type) \(.rev)\""'
 ```
 Expected: обидва рядки однакові `github <sha>`. (Якщо `nix flake update` нічого не змінив — пропустити commit.)
 
 - [ ] **Step 2: Платформа (модуль) — self-deploy**
 
-Run: `cd $SC && sudo nixos-rebuild switch --flake .#cyborg`
+Run: `cd $SC && sudo nixos-rebuild switch --flake .#node-a`
 Expected: успіх; `systemctl status rt-asr` → `inactive (dead)`, `Condition: start condition unmet` (не `failed`); `id rt-asr` існує; `ls -ld /var/lib/rt-asr`.
 
 - [ ] **Step 3: Dry-activate профілю**
 
-Run: `cd $SC && sudo systemctl reset-failed rt-asr || true; nix run .#deploy-rs -- '.#cyborg.rt-asr-gpu' --remote-build --skip-checks --dry-activate`
-Expected: збірка на cyborg завершується, dry activation без помилок.
+Run: `cd $SC && sudo systemctl reset-failed rt-asr || true; nix run .#deploy-rs -- '.#node-a.rt-asr-gpu' --remote-build --skip-checks --dry-activate`
+Expected: збірка на node-a завершується, dry activation без помилок.
 
 - [ ] **Step 4: Перший деплой (план відновлення — spec §8.4)**
 
-Run: `cd $SC && nix run .#deploy-rs -- '.#cyborg.rt-asr-gpu' --remote-build --skip-checks`
+Run: `cd $SC && nix run .#deploy-rs -- '.#node-a.rt-asr-gpu' --remote-build --skip-checks`
 Expected: `✓ Health check passed`, `✓ rt-asr-gpu deployed successfully`. Якщо health check провалився: `sudo systemctl stop rt-asr; sudo rm /var/lib/rt-asr/current; sudo systemctl reset-failed rt-asr; journalctl -u rt-asr -n 100` → виправити → повторити Step 3–4.
 
 - [ ] **Step 5: Локальна перевірка**
@@ -1026,13 +1026,13 @@ curl -sf http://127.0.0.1:8091/status | jq .
 ```
 Expected: `active`; `RT_HOST=0.0.0.0`, `RT_PORT=8091`, `RT_DEVICE=cuda`; `/status` `ready: true`, `device: "cuda"`.
 
-- [ ] **Step 6: Smoke через Tailscale (з SKTOP-NOTE27-NIXOS)**
+- [ ] **Step 6: Smoke через Tailscale (з NODE-B)**
 
 ```bash
-ssh SKTOP-NOTE27-NIXOS 'set -e
-  curl -sf http://100.69.30.96:8091/health
+ssh NODE-B 'set -e
+  curl -sf http://192.0.2.1:8091/health
   nix run nixpkgs#espeak-ng -- -v uk -w /tmp/rt-uk.wav "Привіт, це перевірка розпізнавання мовлення"
-  curl -sf -F file=@/tmp/rt-uk.wav -F language=uk -F response_format=json http://100.69.30.96:8091/v1/audio/transcriptions'
+  curl -sf -F file=@/tmp/rt-uk.wav -F language=uk -F response_format=json http://192.0.2.1:8091/v1/audio/transcriptions'
 ```
 Expected: `{"status":"ok"}`; JSON з непорожнім `text` українською.
 
@@ -1044,23 +1044,23 @@ curl -s -H "Authorization: Token $TOKEN" -X POST $API/service-targets/$TGT/deplo
 ```
 Expected: `{"status":"running","profile_name":"rt-asr-gpu"}`, далі в `/api/clusterops/nodes/$NODE/deploys/` подія `success`.
 
-- [ ] **Step 8: Firewall з LAN (Review Focus 4)** — з `kira-kiosk` (direct LAN peer):
+- [ ] **Step 8: Firewall з LAN (Review Focus 4)** — з `node-e` (direct LAN peer):
 
 ```bash
 LAN_IP=$(ip -4 -o addr show dev "$(ip route show default | awk '{print $5; exit}')" | awk '{print $4}' | cut -d/ -f1)
-ssh kira-kiosk "curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://$LAN_IP:8091/health"
+ssh node-e "curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://$LAN_IP:8091/health"
 ```
-Expected: `000` (timeout/refused), тоді як `ssh kira-kiosk curl -sf http://100.69.30.96:8091/health` → `{"status":"ok"}`.
+Expected: `000` (timeout/refused), тоді як `ssh node-e curl -sf http://192.0.2.1:8091/health` → `{"status":"ok"}`.
 
 - [ ] **Step 9: VRAM з llama (критерій 4)**
 
 ```bash
 curl -s -X POST 'http://127.0.0.1:8080/models/load?model_name=Qwen3.5-4B.Q4_K_M.gguf' | jq -c .
-curl -sf -F file=@<(ssh SKTOP-NOTE27-NIXOS cat /tmp/rt-uk.wav) -F language=uk http://127.0.0.1:8091/v1/audio/transcriptions >/dev/null
+curl -sf -F file=@<(ssh NODE-B cat /tmp/rt-uk.wav) -F language=uk http://127.0.0.1:8091/v1/audio/transcriptions >/dev/null
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv
 nvidia-smi --query-compute-apps=process_name,used_memory --format=csv
 ```
-Expected: `memory.used` ≤ 90 % `memory.total` (admission check, spec §7.3; для 8188 MiB ≈ 7369 MiB). Більше — зменшити `model` у `machines/cyborg/modules/flake-services/rt-speech.nix` (`whisper-large-v3-turbo` → `whisper-small`, драбина SP5 §4.6), commit+push, `nix run .#deploy-rs -- '.#cyborg.rt-asr-gpu' --remote-build --skip-checks` (зміна значення — deploy-rs-only), повторити Step 9. Записати фактичні числа в `system-conf/machines/cyborg/README.md` (розділ GPU/VRAM) і закомітити.
+Expected: `memory.used` ≤ 90 % `memory.total` (admission check, spec §7.3; для 8188 MiB ≈ 7369 MiB). Більше — зменшити `model` у `machines/node-a/modules/flake-services/rt-speech.nix` (`whisper-large-v3-turbo` → `whisper-small`, драбина SP5 §4.6), commit+push, `nix run .#deploy-rs -- '.#node-a.rt-asr-gpu' --remote-build --skip-checks` (зміна значення — deploy-rs-only), повторити Step 9. Записати фактичні числа в `system-conf/machines/node-a/README.md` (розділ GPU/VRAM) і закомітити.
 
 ### Task 10: Додати / перенести сервіс на `<host>` (загальна процедура, spec §7.4; повторюється для кожного розміщення)
 
@@ -1129,29 +1129,29 @@ IP=$(tailscale ip -4 "$H"); curl -sf http://$IP:$PORT/health
 
 **Files:**
 - Modify (generated): `system-conf/machines/<dir>/secrets.sops.yaml`, `system-conf/machines/<dir>/secrets-module.nix` — лише генерацією
-- Modify: `system-conf/machines/<dir>/configuration.nix` (імпорт `secrets-module.nix`), `system-conf/machines/<dir>/modules/flake-services/rt-speech.nix` (`apiTokenFile`) — для cyborg, sktop-nixos-top (+ fallback MT-хост note27/kira-kiosk, якщо використано)
+- Modify: `system-conf/machines/<dir>/configuration.nix` (імпорт `secrets-module.nix`), `system-conf/machines/<dir>/modules/flake-services/rt-speech.nix` (`apiTokenFile`) — для node-a, node-d (+ fallback MT-хост note27/node-e, якщо використано)
 
 **Interfaces:** Consumes: `POST /api/clusterops/secrets/`, `NixGenerator.generate_secrets/_module`, R3 (`LoadCredential`). Produces: `/run/secrets/rt-api-token` (root 0400) на кожному rt-хості; `apiTokenFile` у модулі.
 
 - [ ] **Step 1: Перевірити передумову sops для кожного хоста**
 
-Run: `DEVSH "python manage.py shell -c \"from clusterops.models import Secret; [print(n, Secret.objects.filter(name__endswith='-ssh-host-ed25519-public', target_node__name=n).exists()) for n in ['cyborg','SKTOP-NOTE27-NIXOS','sktop-nixos-top','kira-kiosk']]\""`
+Run: `DEVSH "python manage.py shell -c \"from clusterops.models import Secret; [print(n, Secret.objects.filter(name__endswith='-ssh-host-ed25519-public', target_node__name=n).exists()) for n in ['node-a','NODE-B','node-d','node-e']]\""`
 Expected: `True` для rt-хостів. Хост з `False` лишається у фазі A (без токена) — записати в `system-conf/context/tasks.md` як окрему задачу (onboarding host pubkey), не обходити.
 
 - [ ] **Step 2: Згенерувати одне значення і створити Secret-рядки**
 
 ```bash
 RT_TOKEN=$(head -c 32 /dev/urandom | base64 | tr -d '/+=' | head -c 40)
-for node in <rt-host-1> <rt-host-2>; do   # усі хости з rt-сервісами і True у Step 1 (приклад: cyborg sktop-nixos-top)
+for node in <rt-host-1> <rt-host-2>; do   # усі хости з rt-сервісами і True у Step 1 (приклад: node-a node-d)
   NPK=$(DEVSH "python manage.py shell -c \"from clusterops.models import Node; print(Node.objects.get(name='$node').pk)\"" | tail -1)
   curl -sf -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' -X POST $API/secrets/ -d "{
     \"name\": \"$node-rt-api-token\", \"value\": \"$RT_TOKEN\", \"target_node\": $NPK,
     \"target_path\": \"/run/secrets/rt-api-token\", \"file_mode\": \"0400\", \"file_owner\": \"root\"}" | jq -c '{name,target_node_name}'
 done
-NPK=$(DEVSH "python manage.py shell -c \"from clusterops.models import Node; print(Node.objects.get(name='cyborg').pk)\"" | tail -1)
+NPK=$(DEVSH "python manage.py shell -c \"from clusterops.models import Node; print(Node.objects.get(name='node-a').pk)\"" | tail -1)
 curl -sf -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' -X POST $API/secrets/ -d "{
-  \"name\": \"cyborg-rt-api-token-dmaslo\", \"value\": \"$RT_TOKEN\", \"target_node\": $NPK,
-  \"target_path\": \"/run/secrets/rt-api-token-dmaslo\", \"file_mode\": \"0400\", \"file_owner\": \"dmaslo\"}" | jq -c .
+  \"name\": \"node-a-rt-api-token-alice\", \"value\": \"$RT_TOKEN\", \"target_node\": $NPK,
+  \"target_path\": \"/run/secrets/rt-api-token-alice\", \"file_mode\": \"0400\", \"file_owner\": \"alice\"}" | jq -c .
 unset RT_TOKEN
 ```
 Expected: 4 рядки створено (останній — для edge-клієнта, Task 12).
@@ -1167,12 +1167,12 @@ Expected: 4 рядки створено (останній — для edge-клі
 ```
 `nix build --no-link` toplevel кожного вузла → commit `feat(machines): enable rt API token via sops` → push → `import_infra`.
 
-- [ ] **Step 5: Розгорнути** — cyborg: `sudo nixos-rebuild switch --flake .#cyborg`; інші: `nix run .#colmena -- apply --on <node>`; далі `nix run .#deploy-rs -- '.#<node>.<profile>' --remote-build --skip-checks` для кожного rt-профілю (env-файл тепер містить `RT_API_TOKEN_FILE`).
+- [ ] **Step 5: Розгорнути** — node-a: `sudo nixos-rebuild switch --flake .#node-a`; інші: `nix run .#colmena -- apply --on <node>`; далі `nix run .#deploy-rs -- '.#<node>.<profile>' --remote-build --skip-checks` для кожного rt-профілю (env-файл тепер містить `RT_API_TOKEN_FILE`).
 
-- [ ] **Step 6: Verify (з cyborg)**
+- [ ] **Step 6: Verify (з node-a)**
 
 ```bash
-T=$(sudo cat /run/secrets/rt-api-token-dmaslo)
+T=$(sudo cat /run/secrets/rt-api-token-alice)
 curl -s -o /dev/null -w '%{http_code}\n' -F file=@/tmp/rt-uk.wav http://127.0.0.1:8091/v1/audio/transcriptions
 curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $T" -F file=@/tmp/rt-uk.wav http://127.0.0.1:8091/v1/audio/transcriptions
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8091/health
@@ -1180,17 +1180,17 @@ sudo ls -l /run/secrets/rt-api-token; systemctl show rt-asr -p LoadCredential
 ```
 Expected: `401`, `200`, `200`; файл `-r-------- root root`; `LoadCredential=api-token:/run/secrets/rt-api-token`. Повторити `401/200` для `$MT:8092/v1/translate` і `$TTS:8093/v1/audio/speech`.
 
-### Task 12: Edge (Home Manager) на `<edge-host>` + e2e (приклад: cyborg)
+### Task 12: Edge (Home Manager) на `<edge-host>` + e2e (приклад: node-a)
 
 **Files:**
-- Modify: `system-conf/machines/cyborg/system.nix` (`home-manager.users.dmaslo`)
+- Modify: `system-conf/machines/node-a/system.nix` (`home-manager.users.alice`)
 
 **Interfaces:** Consumes: `inputs.realtime-translation.homeManagerModules.rt-translator` з опціями `rt-translator.{enable, mode, endpoints.{asr,mt,tts}, apiTokenFile}` (overview §4.4). Gate: `nix eval --impure --expr 'builtins.attrNames (builtins.getFlake "github:DohuyaMa/realtime-translation").homeManagerModules'` містить `rt-translator`, інакше задача чекає підпроєкт 2.
 
 - [ ] **Step 1: Підключити edge**
 
 ```nix
-  home-manager.users.dmaslo = {
+  home-manager.users.alice = {
     imports = [
       ./home/default.nix
       inputs.realtime-translation.homeManagerModules.rt-translator
@@ -1204,9 +1204,9 @@ Expected: `401`, `200`, `200`; файл `-r-------- root root`; `LoadCredential=
       endpoints = {
         asr = "http://127.0.0.1:8091";
         mt = "http://127.0.0.1:8092";       # EXAMPLE: rt-mt on the edge host; else http://<tailscale-ip>:8092 of its host
-        tts = "http://100.123.195.44:8093"; # EXAMPLE: sktop-nixos-top — whichever host runs rt-tts (clusterops data)
+        tts = "http://192.0.2.4:8093"; # EXAMPLE: node-d — whichever host runs rt-tts (clusterops data)
       };
-      apiTokenFile = "/run/secrets/rt-api-token-dmaslo";   # omit if Task 11 left cyborg in phase A
+      apiTokenFile = "/run/secrets/rt-api-token-alice";   # omit if Task 11 left node-a in phase A
     };
   };
 ```
@@ -1214,16 +1214,16 @@ Expected: `401`, `200`, `200`; файл `-r-------- root root`; `LoadCredential=
 
 - [ ] **Step 2: Build + switch**
 
-Run: `cd $SC && git add machines/cyborg/system.nix && nix build --no-link .#nixosConfigurations.cyborg.config.system.build.toplevel && sudo nixos-rebuild switch --flake .#cyborg`
+Run: `cd $SC && git add machines/node-a/system.nix && nix build --no-link .#nixosConfigurations.node-a.config.system.build.toplevel && sudo nixos-rebuild switch --flake .#node-a`
 Expected: успіх; `systemctl --user list-units 'rt-*'` показує edge-юніти підпроєкту 2; `pactl list short sinks | grep rt_virtual`.
 
-- [ ] **Step 3: e2e (доказ на живому кейсі)** — запустити UI (`translator-ui` з HM-профілю), режим `translate`, сказати фразу українською в мікрофон. Expected: у UI з'являються partial/final транскрипт (rt-asr), переклад англійською (rt-mt), озвучка грає локально на cyborg (rt-tts); `journalctl -u rt-asr -n 20` на cyborg, `journalctl -u rt-mt -n 20` (fallback: на MT-хості), `ssh sktop-nixos-top journalctl -u rt-tts -n 20` показують запити. Режим `transcribe` — лише транскрипт, без запитів до rt-mt/rt-tts.
+- [ ] **Step 3: e2e (доказ на живому кейсі)** — запустити UI (`translator-ui` з HM-профілю), режим `translate`, сказати фразу українською в мікрофон. Expected: у UI з'являються partial/final транскрипт (rt-asr), переклад англійською (rt-mt), озвучка грає локально на node-a (rt-tts); `journalctl -u rt-asr -n 20` на node-a, `journalctl -u rt-mt -n 20` (fallback: на MT-хості), `ssh node-d journalctl -u rt-tts -n 20` показують запити. Режим `transcribe` — лише транскрипт, без запитів до rt-mt/rt-tts.
 
 - [ ] **Step 4: Commit + push**
 
 ```bash
-cd $SN && git add system-conf/machines/cyborg/system.nix
-git commit -m "feat(cyborg): enable rt-translator edge (Home Manager) against rt-asr/rt-mt/rt-tts"
+cd $SN && git add system-conf/machines/node-a/system.nix
+git commit -m "feat(node-a): enable rt-translator edge (Home Manager) against rt-asr/rt-mt/rt-tts"
 git push && DEVSH "python manage.py import_infra"
 ```
 

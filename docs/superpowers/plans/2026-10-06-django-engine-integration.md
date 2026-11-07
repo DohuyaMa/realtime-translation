@@ -991,7 +991,7 @@ class TestRegisterServiceKindAndPort:
             reverse("llm_services:llm-register"),
             data={"bootstrap_token": "test-bootstrap-token", **body},
             content_type="application/json",
-            REMOTE_ADDR="100.64.0.7",
+            REMOTE_ADDR="198.51.100.7",
         )
 
     def test_speech_service_registers_with_kind_and_port(self):
@@ -1000,7 +1000,7 @@ class TestRegisterServiceKindAndPort:
         assert resp.status_code == 200
         assert resp.json()["kind"] == "asr"
         svc = LLMService.objects.get(name="zzq-host-rt-asr")
-        assert (svc.kind, svc.base_url) == ("asr", "http://100.64.0.7:8091")
+        assert (svc.kind, svc.base_url) == ("asr", "http://198.51.100.7:8091")
 
     def test_reregistration_with_port_updates_base_url(self):
         from llm_services.models import LLMService
@@ -1008,16 +1008,16 @@ class TestRegisterServiceKindAndPort:
         Client().post(
             reverse("llm_services:llm-register"),
             data={"bootstrap_token": "test-bootstrap-token", "service_name": "zzq-host-rt-mt", "kind": "mt", "port": 9092},
-            content_type="application/json", REMOTE_ADDR="100.64.0.9",
+            content_type="application/json", REMOTE_ADDR="198.51.100.9",
         )
-        assert LLMService.objects.get(name="zzq-host-rt-mt").base_url == "http://100.64.0.9:9092"
+        assert LLMService.objects.get(name="zzq-host-rt-mt").base_url == "http://198.51.100.9:9092"
 
     def test_legacy_llama_registration_unchanged(self):
         from llm_services.models import LLMService
         resp = self._post(service_name="zzq-llama-box")
         assert resp.status_code == 200
         svc = LLMService.objects.get(name="zzq-llama-box")
-        assert (svc.kind, svc.base_url) == ("llm", "http://100.64.0.7:8080")
+        assert (svc.kind, svc.base_url) == ("llm", "http://198.51.100.7:8080")
 
     def test_invalid_kind_is_400_without_side_effects(self):
         from django.contrib.auth.models import User
@@ -1153,7 +1153,7 @@ Replace the `base_url = …` + `get_or_create` block with:
         service.save(update_fields=["base_url", "updated_at"])
 ```
 
-and add `"kind": service.kind,` to the response dict. Update the module docstring request example: `{"service_name": "cyborg-rt-asr", "bootstrap_token": "...", "kind"?: "asr", "port"?: 8091}`.
+and add `"kind": service.kind,` to the response dict. Update the module docstring request example: `{"service_name": "node-a-rt-asr", "bootstrap_token": "...", "kind"?: "asr", "port"?: 8091}`.
 
 `llm_services/admin.py` — in the `LLMService` ModelAdmin add `"kind"` to `list_display` and `list_filter` (якщо `list_filter` немає — створити `list_filter = ("kind", "status", "is_active")`).
 
@@ -3420,13 +3420,13 @@ def test_enabled_full(tmp_path):
     token.write_text("secret\n")
     cfg = WorkerConfig.from_env("tts", {
         "RT_WORKER_ENABLED": "true",
-        "RT_DJANGO_ENDPOINTS": "http://cyborg:8000/, http://sktop:8000",
+        "RT_DJANGO_ENDPOINTS": "http://node-a:8000/, http://node-b:8000",
         "RT_DJANGO_BOOTSTRAP_TOKEN_FILE": str(token),
         "RT_SERVICE_NAME": "box-rt-tts",
         "RT_PORT": "9093",
         "RT_WORKER_POLL_INTERVAL": "2.5",
     })
-    assert cfg.endpoints == ("http://cyborg:8000", "http://sktop:8000")
+    assert cfg.endpoints == ("http://node-a:8000", "http://node-b:8000")
     assert (cfg.kind, cfg.service_name, cfg.port, cfg.poll_interval) == ("tts", "box-rt-tts", 9093, 2.5)
     assert cfg.artifact_types == ("tts_synthesize",)
     assert cfg.read_bootstrap_token() == "secret"
@@ -5365,7 +5365,7 @@ git commit -m "feat(services): run the Django worker in rt-asr/rt-mt/rt-tts when
 Не автоматизується тестами; кожен крок, що змінює живу систему, — **з явного дозволу власника**.
 
 - [ ] **Step 1 (Django, власник):** з `~/repos/swarm-nix`: `DJMANAGE migrate engine 0078` → `DJMANAGE migrate llm_services 0007` → `DJMANAGE migrate speech` → `sudo systemctl restart obsidian-django.service` → `DJMANAGE bootstrap_blueprints --worker-types` → `DJMANAGE bootstrap_blueprints --workflows`. Для `obsidian-django.service` задати `SPEECH_STORAGE_ROOT` (напр. `/var/lib/obsidian-django/speech`) — інфра-зміна в `machines/<host>/modules/flake-services/django-obsidian-automation.nix` (підпроєкт 3 / власник).
-- [ ] **Step 2 (сервіси):** на хості rt-asr/mt/tts (підпроєкт 3) — файл bootstrap-токена (clusterops `Secret` → sops, ADR-055) **по одному на сервіс**, `file_owner = "rt-<svc>"`, `file_mode = "0400"`, `target_path = "/run/secrets/rt-django-bootstrap-<svc>"` (system-user сервісу має читати файл сам — `LoadCredential` модуля SP2 покриває лише `apiTokenFile`); env — через `services.rtSpeech.<svc>.extraEnv = { RT_WORKER_ENABLED = "true"; RT_DJANGO_ENDPOINTS = "http://<cyborg-tailscale>:8000"; RT_DJANGO_BOOTSTRAP_TOKEN_FILE = "/run/secrets/rt-django-bootstrap-<svc>"; };` у `machines/<dir>/modules/flake-services/rt-speech.nix` → colmena/`nixos-rebuild` (секрет) → deploy-rs (env). Рекомендація spec §5.3: для важкого batch — окремий інстанс, на realtime-інстансі воркер вимкнений. Перевір: `curl -s http://<host>:8091/status | jq .worker` → `running: true`, `endpoints[0].registered: true`; у Django `/workers/` з'явились `…-rt-asr|mt|tts` з `kind` asr/mt/tts і статусом `online` після `sync_all_services`.
+- [ ] **Step 2 (сервіси):** на хості rt-asr/mt/tts (підпроєкт 3) — файл bootstrap-токена (clusterops `Secret` → sops, ADR-055) **по одному на сервіс**, `file_owner = "rt-<svc>"`, `file_mode = "0400"`, `target_path = "/run/secrets/rt-django-bootstrap-<svc>"` (system-user сервісу має читати файл сам — `LoadCredential` модуля SP2 покриває лише `apiTokenFile`); env — через `services.rtSpeech.<svc>.extraEnv = { RT_WORKER_ENABLED = "true"; RT_DJANGO_ENDPOINTS = "http://<node-a-tailscale>:8000"; RT_DJANGO_BOOTSTRAP_TOKEN_FILE = "/run/secrets/rt-django-bootstrap-<svc>"; };` у `machines/<dir>/modules/flake-services/rt-speech.nix` → colmena/`nixos-rebuild` (секрет) → deploy-rs (env). Рекомендація spec §5.3: для важкого batch — окремий інстанс, на realtime-інстансі воркер вимкнений. Перевір: `curl -s http://<host>:8091/status | jq .worker` → `running: true`, `endpoints[0].registered: true`; у Django `/workers/` з'явились `…-rt-asr|mt|tts` з `kind` asr/mt/tts і статусом `online` після `sync_all_services`.
 - [ ] **Step 3 (доказ):** `DJMANAGE speech_submit ~/sample-uk.wav --blueprint speech_translate_audio --language uk --target-lang en` → `AnalysisRun N`. Спостерігати `/engine/queue/` до завершення трьох кроків; завантажити результат як staff: `GET /api/speech/blobs/<blob_id>/content/` (blob_id — з `parsed_result.audio.blob_id` кроку `speech_synthesize`) і прослухати.
 - [ ] **Step 4 (регресія llama):** за час Step 3 жоден llama-воркер не отримав `audio`/`mt` WorkItem: `DJMANAGE shell -c "from engine.models import WorkItem; print(WorkItem.objects.filter(worker_type__in=['audio','mt']).values_list('status', 'validation_error'))"` — усі `done`, без помилок «LLM»-типу; llama-черга обробляється як раніше.
 - [ ] **Step 5:** зафіксувати результат у ADR-057 ("Живий e2e: дата, хости, тривалість кроків") і закрити задачу в `context/tasks.md` (архівація — `archive_tasks`).

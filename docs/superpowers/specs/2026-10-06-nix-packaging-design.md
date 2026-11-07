@@ -459,7 +459,7 @@ Python-залежності edge (`nix/packages/edge.nix`): `pyside6`, `sounddev
 
 1. **CUDA binary cache для `rt-*-gpu`.** SP5 F7: з глобальним `cudaSupport = true` і дефолтними `cudaCapabilities` усе (включно з libnvshmem) є в `cache.nixos-cuda.org` (у `cuda-maintainers.cachix.org` — ні). План Task 5 Step 3 перевіряє це для ревізії, що буде в swarm-nix. Незалежно від результату рекомендація: GPU-хости деплоять `rt-tts-cpu` (VRAM-first).
 2. ~~torch-bin без libnvshmem~~ — **закрито** (C2): torch-bin не використовується взагалі.
-3. **CT2 ROCm на залізі**: збірка — штатний nixpkgs `rocmSupport` (C1, план Task 5 Step 5); відкрито лише, чи `gfx900` + `HSA_OVERRIDE_GFX_VERSION=9.0.0` (Vega APU, як llama-rocm) працює стабільно — верифікація на SKTOP-NOTE17-NIXOS (SP5 Task 22).
+3. **CT2 ROCm на залізі**: збірка — штатний nixpkgs `rocmSupport` (C1, план Task 5 Step 5); відкрито лише, чи `gfx900` + `HSA_OVERRIDE_GFX_VERSION=9.0.0` (Vega APU, як llama-rocm) працює стабільно — верифікація на NODE-C (SP5 Task 22).
 4. ~~MT `context`~~ — **закрито** (C5): контракт `/v1/translate` поля `context` не має (NLLB/CT2 його й не використовує); edge контекст **не шле**. Залежність від підпроєкту 1 знято (менша зміна, ніж розширювати API).
 5. ~~TTS WAV формат~~ — **закрито**: SP1 spec §8.1 гарантує PCM16LE mono (+ `X-Sample-Rate`).
 6. **Один токен на edge** (A4) vs per-service токени — достатньо одного? Якщо ні, HM отримає `apiTokenFiles.{asr,mt,tts}`.

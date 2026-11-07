@@ -20,7 +20,7 @@
 
 **Критерії успіху:**
 1. Для кожного **класу** пристроїв (cuda з різним вільним бюджетом, rocm iGPU, cpu) є визначений default (модель, compute type, потоки), обґрунтований вимірюванням harness'у.
-2. Для будь-якого хоста й набору co-located сервісів admission check (`system`-gate з `--host-profile`) дає пік ≤ 90 % VRAM/RAM пристрою без OOM (приклад: cyborg, llama + rt-asr + rt-mt, 8 GiB).
+2. Для будь-якого хоста й набору co-located сервісів admission check (`system`-gate з `--host-profile`) дає пік ≤ 90 % VRAM/RAM пристрою без OOM (приклад: node-a, llama + rt-asr + rt-mt, 8 GiB).
 3. Рантайм-закриття сервісів не потребує source-build torch/libnvshmem (усе з `cache.nixos.org` / `cache.nixos-cuda.org`).
 4. Моделі провізіонуються в `<stateDir>/models` з pin'ом ревізії і sha256; після провізіонування сервіс працює з `HF_HUB_OFFLINE=1`.
 
@@ -47,11 +47,11 @@
 | F11 | ONNX Runtime **видалив ROCm EP у 1.23** (рекомендовано MIGraphX EP) | ORT 1.23 release notes |
 | F12 | faster-whisper alias `large-v3-turbo` → `mobiuslabsgmbh/faster-whisper-large-v3-turbo`, що тепер редіректить на `dropbox-dash/faster-whisper-large-v3-turbo` | `faster_whisper/utils.py`, HF API |
 | F13 | faster-whisper VAD = Silero v6 (ONNX, CPU); `VadOptions` defaults: threshold 0.5, min_silence 2000 ms, speech_pad 400 ms, max_speech ∞ | `faster_whisper/vad.py` |
-| F14 | cyborg: RTX 4060 Laptop **8188 MiB**; дисплей на Intel iGPU (kwin на NVIDIA — 7 MiB); llama-service завантажує модель ліниво (зараз 114 MiB, модель не завантажена) | `nvidia-smi` на cyborg |
-| F15 | llama на cyborg: `Qwen3.5-4B.Q4_K_M.gguf`, `nGpuLayers=-1`, `ctxSize=16384`. Qwen3.5-4B — гібрид (32 шари, full-attention кожен 4-й ⇒ 8 шарів з KV; 4 KV-heads × head_dim 256) ⇒ KV f16 @16384 = 8·2·4·256·16384·2 B = **512 MiB** | `machines/cyborg/.../llama-service.nix`, HF `config.json` |
-| F16 | SKTOP-NOTE17-NIXOS: Ryzen 7 5700U (8 thr), Vega 8 **gfx90c** (HSA override → gfx900), **0.5 GiB carve-out + 7.5 GiB GTT**, 14 GiB RAM; llama ROCm `nGpuLayers=-1`, ctx 4096, модель ≤ ~1 GiB | `machines/SKTOP-NOTE17-NIXOS/README.md` |
-| F17 | SKTOP-NOTE27-NIXOS: NVIDIA (модель/VRAM **невідомі** — коментар у конфігу), llama `nGpuLayers=-1`, ctx 16384, "~4GB system RAM this box is short on" | `machines/sktop-note27-nixos/.../llama-service.nix` |
-| F18 | kira-kiosk, sktop-nixos-top: CPU-only, llama 2 потоки, Tier-1 (rerank) | їхні `llama-service.nix` |
+| F14 | node-a: RTX 4060 Laptop **8188 MiB**; дисплей на Intel iGPU (kwin на NVIDIA — 7 MiB); llama-service завантажує модель ліниво (зараз 114 MiB, модель не завантажена) | `nvidia-smi` на node-a |
+| F15 | llama на node-a: `Qwen3.5-4B.Q4_K_M.gguf`, `nGpuLayers=-1`, `ctxSize=16384`. Qwen3.5-4B — гібрид (32 шари, full-attention кожен 4-й ⇒ 8 шарів з KV; 4 KV-heads × head_dim 256) ⇒ KV f16 @16384 = 8·2·4·256·16384·2 B = **512 MiB** | `machines/node-a/.../llama-service.nix`, HF `config.json` |
+| F16 | NODE-C: Ryzen 7 5700U (8 thr), Vega 8 **gfx90c** (HSA override → gfx900), **0.5 GiB carve-out + 7.5 GiB GTT**, 14 GiB RAM; llama ROCm `nGpuLayers=-1`, ctx 4096, модель ≤ ~1 GiB | `machines/NODE-C/README.md` |
+| F17 | NODE-B: NVIDIA (модель/VRAM **невідомі** — коментар у конфігу), llama `nGpuLayers=-1`, ctx 16384, "~4GB system RAM this box is short on" | `machines/node-b/.../llama-service.nix` |
+| F18 | node-e, node-d: CPU-only, llama 2 потоки, Tier-1 (rerank) | їхні `llama-service.nix` |
 | F19 | nixpkgs ROCm `clr.gpuTargets` включає `gfx900` | `rocm-modules/clr/default.nix` |
 
 Факти з HF Hub API (ревізії/розміри/sha256 — §4.7):
@@ -167,7 +167,7 @@ src/services/mt/ctranslate2_backend.py  # Task 12a: SP1 MtBackend поверх C
 | Модель | Параметри | Ліцензія | CT2 int8 на диску | VRAM (int8_float16, оцінка, з CUDA ctx) | Коментар |
 |---|---|---|---|---|---|
 | **NLLB-200-distilled-600M** | 615M | CC-BY-NC-4.0 | 0.62 GB | ~0.9–1.0 GB | **default**; одна модель на всі напрямки |
-| NLLB-200-distilled-1.3B | 1.37B | CC-BY-NC-4.0 | ~1.4 GB | ~1.7–1.9 GB | +якість, але не вміщається поряд з turbo+llama на cyborg |
+| NLLB-200-distilled-1.3B | 1.37B | CC-BY-NC-4.0 | ~1.4 GB | ~1.7–1.9 GB | +якість, але не вміщається поряд з turbo+llama на node-a |
 | opus-mt-tc-big-zle-en + -zlw-en (Marian) | ~119M кожна | **CC-BY-4.0** | ~0.13 GB кожна | ~0.4–0.5 GB обидві в одному процесі | uk→en BLEU 39.2 (flores101); комерційно дозволено; потрібен окремий `Ct2MarianTranslator` (без мовних токенів, source/target.spm) — опційне завдання плану, якщо OQ1 = "комерційне використання" |
 | MADLAD-400-3B-MT | 3B | Apache-2.0 | ~3 GB | ~3.5 GB | не вміщається |
 | opus-mt-uk-en (Marian base, поточний код) | ~75M | CC-BY-4.0 | ~0.08 GB | ~0.3 GB | слабша якість; лише як аварійний fallback |
@@ -178,7 +178,7 @@ src/services/mt/ctranslate2_backend.py  # Task 12a: SP1 MtBackend поверх C
 
 | Клас | Default `RT_MODEL` | `RT_COMPUTE_TYPE` | VRAM/RAM (оцінка, з ctx) | Обґрунтування |
 |---|---|---|---|---|
-| cuda, бюджет ≥ 1.6 GiB (cyborg) | `whisper-large-v3-turbo` | `int8_float16` | ~1.2–1.5 GB VRAM | точність близька до large-v3 для uk/pl, декодер 4 шари ⇒ швидкість близька до medium |
+| cuda, бюджет ≥ 1.6 GiB (node-a) | `whisper-large-v3-turbo` | `int8_float16` | ~1.2–1.5 GB VRAM | точність близька до large-v3 для uk/pl, декодер 4 шари ⇒ швидкість близька до medium |
 | cuda, бюджет 0.8–1.6 GiB | `whisper-small` | `int8_float16` | ~0.5–0.7 GB | компроміс; medium (~1.0–1.3 GB) не дає виграшу над turbo за розміром |
 | rocm (NOTE17) | `whisper-small` на **cpu** | `int8` | ~0.9–1.2 GB RAM | §3.3 R2 |
 | cpu ≥ 8 потоків | `whisper-small` | `int8` | ~0.9–1.2 GB RAM | `medium` int8 — тільки якщо harness покаже RTF ≤ 0.5 |
@@ -221,7 +221,7 @@ src/services/mt/ctranslate2_backend.py  # Task 12a: SP1 MtBackend поверх C
 ### 4.5 Вимоги до Nix, що випливають з вибору моделей (для підпроєкту 2)
 
 1. **Два інстанси nixpkgs**: CPU — `pkgs` споживача як є; CUDA — `import pkgs.path { config = { allowUnfree = true; cudaSupport = true; }; }` (без зміни `cudaCapabilities` — інакше промах кешу), створений **всередині** package-функції/overlay (SP2 `variant-pkgs.nix`), не глобально; `rocm` — `ctranslate2.override { rocmSupport = true; }` у `pkgs` споживача (D1). Для devShells bench — те саме в `nix/bench-shells.nix`.
-2. **Substituter** `https://cache.nixos-cuda.org` / `cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=` у системних `nix.settings` CUDA-хостів (інфра, підпроєкт 3, Task 7a — до першого `rt-*-gpu` деплою). На cyborg `trusted-users = root deploy`, тож `--option extra-substituters` від звичайного користувача **ігнорується** — без системного налаштування `bench-gpu`/`rt-*-gpu` почнуть source-build. `nixConfig.extra-substituters` у flake — лише підказка.
+2. **Substituter** `https://cache.nixos-cuda.org` / `cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=` у системних `nix.settings` CUDA-хостів (інфра, підпроєкт 3, Task 7a — до першого `rt-*-gpu` деплою). На node-a `trusted-users = root deploy`, тож `--option extra-substituters` від звичайного користувача **ігнорується** — без системного налаштування `bench-gpu`/`rt-*-gpu` почнуть source-build. `nixConfig.extra-substituters` у flake — лише підказка.
 3. **Заборонено** override `torch → torch-bin` (F8).
 4. Рантайм-залежності за сервісом:
    - `rt-asr`: `faster-whisper` (тягне `ctranslate2`, `onnxruntime` для Silero), `numpy`, `huggingface-hub` (+ `pysilero-vad` для серверного endpointing підпроєкту 1);
@@ -249,10 +249,10 @@ src/services/mt/ctranslate2_backend.py  # Task 12a: SP1 MtBackend поверх C
 **Admission check (обов'язковий для кожного розміщення):** `python -m scripts.bench system --host-profile <host> --gate system-host` — llama завантажена + усі сервіси, що будуть co-located, паралельно 5 хв: пік ≤ **90 % VRAM пристрою** (`nvidia-smi`/sysfs) або RAM, без OOM, RTF/латентність у порогах §6.4. Драбина при FAIL: (1) ASR → `whisper-small`; (2) MT → cpu або інший хост; (3) запропонувати інфрі менший llama `ctxSize` (рішення не наше); (4) перенести сервіс (SP3 §7.4).
 
 **Приклади (ілюстративні виміри/оцінки, не розміщення):**
-- *Приклад* cyborg — RTX 4060 Laptop 8188 MiB, дисплей на Intel iGPU (F14), llama Qwen3.5-4B Q4 ctx 16384 ~3.9 GiB (KV 512 MiB, F15): ASR turbo ~1.3 + MT ~0.9 → ~6.1 GiB ≤ 0.9·8 GiB → клас «cuda, F ≥ 2.3».
-- *Приклад* SKTOP-NOTE27-NIXOS — NVIDIA з невідомим VRAM (F17), мало RAM (~4 GB): клас визначає вимір (OQ2).
-- *Приклад* SKTOP-NOTE17-NIXOS — Vega 8 gfx90c (0.5 GiB carve-out + GTT, 14 GiB RAM): клас rocm → CPU-варіанти (~3.2 GB RAM на ASR+MT+TTS); ризик CPU-конкуренції (OQ4).
-- *Приклад* kira-kiosk / sktop-nixos-top — CPU-only, 2-потокова llama: клас «cpu ≤ 4 потоки».
+- *Приклад* node-a — RTX 4060 Laptop 8188 MiB, дисплей на Intel iGPU (F14), llama Qwen3.5-4B Q4 ctx 16384 ~3.9 GiB (KV 512 MiB, F15): ASR turbo ~1.3 + MT ~0.9 → ~6.1 GiB ≤ 0.9·8 GiB → клас «cuda, F ≥ 2.3».
+- *Приклад* NODE-B — NVIDIA з невідомим VRAM (F17), мало RAM (~4 GB): клас визначає вимір (OQ2).
+- *Приклад* NODE-C — Vega 8 gfx90c (0.5 GiB carve-out + GTT, 14 GiB RAM): клас rocm → CPU-варіанти (~3.2 GB RAM на ASR+MT+TTS); ризик CPU-конкуренції (OQ4).
+- *Приклад* node-e / node-d — CPU-only, 2-потокова llama: клас «cpu ≤ 4 потоки».
 
 ### 4.7 Провізіонування моделей
 
@@ -344,8 +344,8 @@ src/services/mt/ctranslate2_backend.py  # Task 12a: SP1 MtBackend поверх C
 python -m scripts.bench asr   --model <alias|path> --device cpu|cuda|rocm --compute-type … --threads N --beam N --vad-silence-ms N --data bench-data/asr --langs uk,pl --out bench-results/<host>/<name>.json
 python -m scripts.bench mt    --model … --device … --compute-type … --beams N --data bench-data/mt --pairs uk-en,pl-en --out …
 python -m scripts.bench tts   --engine onnx|torch --model … --device … --compute-type … --voice af_heart --data bench-data/tts/sentences.txt --roundtrip-asr <alias> --out …
-python -m scripts.bench system --duration 300 --host-profile <host> --out … --gate system-host   # llama + усі co-located сервіси хоста паралельно; поріг 0.9·VRAM пристрою (system-cyborg — приклад-профіль)
-python -m scripts.bench matrix --matrix scripts/bench/matrix.yml --profile <hw-class-profile> --out-dir bench-results/<host>/   # приклади профілів: cyborg|note17|cpu-box
+python -m scripts.bench system --duration 300 --host-profile <host> --out … --gate system-host   # llama + усі co-located сервіси хоста паралельно; поріг 0.9·VRAM пристрою (system-node-a — приклад-профіль)
+python -m scripts.bench matrix --matrix scripts/bench/matrix.yml --profile <hw-class-profile> --out-dir bench-results/<host>/   # приклади профілів: node-a|note17|cpu-box
 python -m scripts.bench fetch-data --out bench-data [--hf-token-file F] [--fleurs-limit 100]
 ```
 - Кожен кейс матриці запускається в **окремому підпроцесі** (свіжий CUDA context — VRAM виміряється чесно, включно з контекстом).
@@ -372,7 +372,7 @@ python -m scripts.bench fetch-data --out bench-data [--hf-token-file F] [--fleur
 | TTS cpu (onnx fp32, 4 потоки) | RTF ≤ 0.35; first-chunk p95 ≤ 0.8 с; sanity 100 %; round-trip WER ≤ 15 % |
 | TTS cuda (onnx) | RTF ≤ 0.05; first-chunk p95 ≤ 0.25 с; VRAM ≤ 0.9 GiB |
 | TTS engine choice | onnx лишається default, якщо RTF(onnx, cpu) ≤ RTF(torch, cpu) і round-trip WER(onnx) ≤ WER(torch) + 2 п.п. |
-| Система (`system-host`, будь-який хост) | llama завантажена + усі co-located сервіси під 5-хв навантаженням: пік ≤ 90 % VRAM пристрою (або RAM), жодного OOM. Приклад `system-cyborg`: ≤ 7577 MiB (історичний профіль; генерик-поріг для 8188 MiB ≈ 7369 MiB) |
+| Система (`system-host`, будь-який хост) | llama завантажена + усі co-located сервіси під 5-хв навантаженням: пік ≤ 90 % VRAM пристрою (або RAM), жодного OOM. Приклад `system-node-a`: ≤ 7577 MiB (історичний профіль; генерик-поріг для 8188 MiB ≈ 7369 MiB) |
 
 WER-пороги — початкові; якщо large-v3-turbo не проходить на FLEURS, рішення (поріг vs модель) — за власником, з цифрами з `summary.md`.
 
@@ -407,7 +407,7 @@ WER-пороги — початкові; якщо large-v3-turbo не прохо
 **Припущення:**
 - A1. Вихід завжди англійський; TTS — лише `lang_code` `a`/`b`.
 - A2. Налаштування llama на хостах не змінюються цим підпроєктом (лише рекомендації в драбині деградації).
-- A3. На cyborg дисплей лишається на Intel iGPU (PRIME offload), NVIDIA VRAM — для llama + rt-*.
+- A3. На node-a дисплей лишається на Intel iGPU (PRIME offload), NVIDIA VRAM — для llama + rt-*.
 - A4. Edge (UI) не використовує GPU для моделей після міграції (UI-процес тримає лише capture/playback/VAD Silero на CPU).
 - A5. ROCm-збірка CT2 (nixpkgs `rocmSupport`) використовує device-рядок `cuda` (перевіряється у spike R1).
 

@@ -41,6 +41,13 @@ log/
 # Local configuration
 config/local.yml
 
+# Secrets and recorded data (never published; the repo is public)
+.env*
+*.pem
+*.key
+sessions/
+*.jsonl
+
 # Models and data
 /models/
 /data/

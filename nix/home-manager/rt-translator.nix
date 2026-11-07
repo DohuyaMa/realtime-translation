@@ -46,7 +46,7 @@ in
       urls = mkOption {
         type = types.listOf types.str;
         default = [ ];
-        example = [ "http://127.0.0.1:8000" "http://cyborg:8000" ];
+        example = [ "http://127.0.0.1:8000" "http://node-a:8000" ];
         description = "Django instances for service discovery (GET /api/llm/app-services/), own host first.";
       };
       tokenFile = mkOption { type = types.nullOr types.str; default = null; description = "File with the user's DRF token for django.urls (outside the Nix store)."; };
@@ -64,7 +64,7 @@ in
     allowedServices = mkOption {
       type = types.nullOr (types.listOf types.str);
       default = null;
-      example = [ "llm:cyborg" "asr:cyborg" "tts:sktop" ];
+      example = [ "llm:node-a" "asr:node-a" "tts:node-b" ];
       description = "Discovered services the app may use, as <kind>:<node>; null = all (changeable in the UI unless set here).";
     };
     autostart = mkOption { type = types.bool; default = true; description = "Start translator-ui with the graphical session."; };

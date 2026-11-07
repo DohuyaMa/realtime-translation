@@ -235,15 +235,27 @@ def test_retry_note_is_the_last_line_of_the_last_message_only():
 def test_sound_prompt_takes_english_terms_from_text_and_names_no_machines():
     """Owner 2026-11-01: the phonetic model is Ukrainian-only, so Latin-script
     TEXT words are kept verbatim and "trust SOUND" is for Ukrainian words;
-    the owner's own machine names (Cyborg, SKTOP) belong in the glossary."""
+    the cluster's machine names are not written into the prompt: they reach
+    it through the glossary ({{terms}}), filled from Django discovery."""
     from src.core.prompt import DEFAULT_SOUND_SYSTEM_PROMPT
 
     p = DEFAULT_SOUND_SYSTEM_PROMPT
     assert "English terms come from TEXT, never from SOUND" in p
     assert "Latin letters" in p and "Zero Trust" in p
     assert "trust SOUND" in p
-    for personal in ("сайборг", "Cyborg", "SKTOP", "ес кей топ"):
-        assert personal not in p
+    assert p.rstrip().endswith("{{terms}}")
+
+
+def test_merge_terms_keeps_order_and_drops_case_duplicates():
+    """TASK-SYS-13: discovered node names join the user's glossary."""
+    from src.core.prompt import merge_terms
+
+    assert merge_terms(("API", "Hestia"), ("hestia", "Atlas", ""), ()) == (
+        "API",
+        "Hestia",
+        "Atlas",
+    )
+    assert merge_terms((), ()) == ()
 
 
 def test_transliterated_context_pairs_are_left_out():

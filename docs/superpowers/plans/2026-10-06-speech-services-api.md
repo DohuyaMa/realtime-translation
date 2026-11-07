@@ -16,7 +16,7 @@
 
 - Nix-only: жодного `pip install`/venv; нові Python-залежності — лише в `nix/devshell.nix` (створює SP2 Task 1, який за overview §6 виконується **до** цього плану; якщо його ще немає — тимчасово в `flake-global/dev/devshell.nix`, SP2 Task 1 перенесе список). Runtime-залежності bundle — SP2 `nix/packages/deps.nix` (там уже є все з §10.1 spec + `httpx`).
 - Межа з SP5: CT2-бекенд MT, ORT-рушій TTS (`RT_TTS_ENGINE`), реєстр моделей (alias-и `RT_MODEL`) і device-залежні defaults підключає **SP5 Task 12a** до backend-ів цього плану; тут — лише `transformers`/`kokoro`(torch)/`faster-whisper` backend-и й інтерфейси (дублюючих задач не додавати). Defaults цього плану (`small`, `facebook/nllb-200-distilled-600M`, `hexgrad/Kokoro-82M`, beam 5/4) — тимчасові до SP5 Task 12a.
-- Усі команди запускати через `nix develop -c …` з кореня репо `/home/dmaslo/repos/real-time-transletor`.
+- Усі команди запускати через `nix develop -c …` з кореня репо `~/repos/real-time-transletor`.
 - Порти: `rt-asr` 8091, `rt-mt` 8092, `rt-tts` 8093; bind за замовчуванням `127.0.0.1`.
 - Конфіг тільки з env `RT_*` (overview §4.2 + додані у spec §4.5); невалідний env → `SettingsError` → exit code 2. `~/.config/real-time-translator/config.yml` нові сервіси **не читають**.
 - `RT_DEVICE` ∈ `cpu|cuda|rocm`, default `cpu`; `rocm` передається бібліотекам як `"cuda"`.

@@ -107,7 +107,7 @@ def test_session_lifecycle_open_heartbeat_reopen_close(workers):
 
 
 def test_start_fails_explicitly_when_no_worker(workers):
-    ws = sessions(workers, ep("local"), ep("cyborg"))
+    ws = sessions(workers, ep("local"), ep("node-a"))
     with pytest.raises(ServiceError) as e:
         ws.start()
     assert e.value.kind == "unreachable"
@@ -116,35 +116,35 @@ def test_start_fails_explicitly_when_no_worker(workers):
 def test_failover_on_request_error_and_return_to_local(workers):
     clock = Clock()
     workers.add("local")
-    workers.add("cyborg")
-    ws = sessions(workers, ep("local", local=True), ep("cyborg"), clock=clock)
+    workers.add("node-a")
+    ws = sessions(workers, ep("local", local=True), ep("node-a"), clock=clock)
     ws.start()
     client = LlmClient(ws, LlmSettings(), transport=httpx.MockTransport(workers))
     del workers.up["local"]  # local worker dies
-    assert client.translate("x", "pl") == "from-cyborg"
+    assert client.translate("x", "pl") == "from-node-a"
     snap = ws.snapshot()
-    assert snap["node"] == "cyborg" and "http://local:8080" in snap["down"]
+    assert snap["node"] == "node-a" and "http://local:8080" in snap["down"]
     workers.add("local")  # back, but still marked down
     ws.tick()
-    assert ws.snapshot()["node"] == "cyborg"
+    assert ws.snapshot()["node"] == "node-a"
     clock.t = 31.0  # down_s elapsed: next heartbeat round returns to local
     ws.tick()
     snap = ws.snapshot()
     assert snap["node"] == "local" and snap["local"] is True
     assert client.translate("x", "pl") == "from-local"
-    # the cyborg session was closed when switching back
-    assert workers.up["cyborg"]["sessions"] == set()
+    # the node-a session was closed when switching back
+    assert workers.up["node-a"]["sessions"] == set()
     ws.stop()
 
 
 def test_heartbeat_failure_fails_over(workers):
     workers.add("local")
-    workers.add("cyborg")
-    ws = sessions(workers, ep("local"), ep("cyborg"))
+    workers.add("node-a")
+    ws = sessions(workers, ep("local"), ep("node-a"))
     ws.start()
     del workers.up["local"]
     ws.tick()
-    assert ws.snapshot()["node"] == "cyborg"
+    assert ws.snapshot()["node"] == "node-a"
     ws.stop()
 
 
@@ -171,22 +171,22 @@ def test_switch_to_another_worker_notifies_on_switch(workers):
     # the edge warms the new worker up (live test 2026-10-31 §6)
     clock = Clock()
     workers.add("local")
-    workers.add("cyborg")
-    ws = sessions(workers, ep("local", local=True), ep("cyborg"), clock=clock)
+    workers.add("node-a")
+    ws = sessions(workers, ep("local", local=True), ep("node-a"), clock=clock)
     switched = []
     ws.on_switch = switched.append
     ws.start()
     assert switched == []  # start is warmed up by the edge itself
     del workers.up["local"]
     ws.tick()
-    assert switched == ["http://cyborg:8080"]
-    workers.up["cyborg"]["sessions"].clear()  # expired: reopened on the same worker
+    assert switched == ["http://node-a:8080"]
+    workers.up["node-a"]["sessions"].clear()  # expired: reopened on the same worker
     ws.tick()
-    assert switched == ["http://cyborg:8080"]
+    assert switched == ["http://node-a:8080"]
     workers.add("local")
     clock.t = 31.0
     ws.tick()
-    assert switched == ["http://cyborg:8080", "http://local:8080"]
+    assert switched == ["http://node-a:8080", "http://local:8080"]
     ws.stop()
 
 

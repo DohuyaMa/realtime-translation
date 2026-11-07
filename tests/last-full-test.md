@@ -10,7 +10,7 @@ These are available for audio routing in the development environment.
 platform linux -- Python 3.12.12, pytest-8.4.2, pluggy-1.6.0 -- /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/bin/python
 cachedir: .pytest_cache
 hypothesis profile 'ci' -> database=None, deadline=None, print_blob=True, derandomize=True, suppress_health_check=(HealthCheck.too_slow,)
-rootdir: /home/dmaslo/real-time-transletor
+rootdir: ~/real-time-transletor
 plugins: hypothesis-6.136.9, typeguard-4.4.4
 collecting ... collected 11 items
 
@@ -39,7 +39,7 @@ These are available for audio routing in the development environment.
 platform linux -- Python 3.12.12, pytest-8.4.2, pluggy-1.6.0 -- /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/bin/python
 cachedir: .pytest_cache
 hypothesis profile 'ci' -> database=None, deadline=None, print_blob=True, derandomize=True, suppress_health_check=(HealthCheck.too_slow,)
-rootdir: /home/dmaslo/real-time-transletor
+rootdir: ~/real-time-transletor
 plugins: hypothesis-6.136.9, typeguard-4.4.4
 collecting ... collected 13 items
 
@@ -64,7 +64,7 @@ These are available for audio routing in the development environment.
 platform linux -- Python 3.12.12, pytest-8.4.2, pluggy-1.6.0 -- /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/bin/python
 cachedir: .pytest_cache
 hypothesis profile 'ci' -> database=None, deadline=None, print_blob=True, derandomize=True, suppress_health_check=(HealthCheck.too_slow,)
-rootdir: /home/dmaslo/real-time-transletor
+rootdir: ~/real-time-transletor
 plugins: hypothesis-6.136.9, typeguard-4.4.4
 collecting ... collected 7 items
 
@@ -99,7 +99,7 @@ These are available for audio routing in the development environment.
 platform linux -- Python 3.12.12, pytest-8.4.2, pluggy-1.6.0 -- /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/bin/python
 cachedir: .pytest_cache
 hypothesis profile 'ci' -> database=None, deadline=None, print_blob=True, derandomize=True, suppress_health_check=(HealthCheck.too_slow,)
-rootdir: /home/dmaslo/real-time-transletor
+rootdir: ~/real-time-transletor
 plugins: hypothesis-6.136.9, typeguard-4.4.4
 collecting ... collected 11 items
 
@@ -756,7 +756,7 @@ These are available for audio routing in the development environment.
 platform linux -- Python 3.12.12, pytest-8.4.2, pluggy-1.6.0 -- /nix/store/n34ywginm00ql3l97zxcr7zk3kq6z9v3-python3-3.12.12/bin/python
 cachedir: .pytest_cache
 hypothesis profile 'ci' -> database=None, deadline=None, print_blob=True, derandomize=True, suppress_health_check=(HealthCheck.too_slow,)
-rootdir: /home/dmaslo/real-time-transletor
+rootdir: ~/real-time-transletor
 plugins: hypothesis-6.136.9, typeguard-4.4.4
 collecting ... collected 7 items / 1 deselected / 6 selected
 

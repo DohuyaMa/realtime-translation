@@ -108,6 +108,14 @@ def parse_terms(value) -> tuple[str, ...]:
     return tuple(seen.values())
 
 
+def merge_terms(*groups: Sequence[str]) -> tuple[str, ...]:
+    """Glossaries joined in order, each term once (``parse_terms`` rules):
+    the user's «Словник термінів» first, then the names of the cluster's
+    nodes from Django discovery (TASK-SYS-13: machine names are data, never
+    written into the prompt)."""
+    return parse_terms([term for group in groups for term in group])
+
+
 def terms_sentence(terms: Sequence[str]) -> str:
     """{{terms}}: one sentence naming the glossary, "" when it is empty."""
     return TERMS_SENTENCE.format(", ".join(terms)) if terms else ""

@@ -631,3 +631,30 @@ def test_unsupported_language_sets_llm_language_error():
         ts.stop()
     assert ts.last_error == "llm: language"
     assert events[-1]["status"] == "error" and sink.played == []
+
+
+def test_llm_glossary_gets_the_discovered_node_names():
+    """TASK-SYS-13: machine names come from Django discovery into {{terms}},
+    after the user's glossary; the user's settings stay as they were."""
+    got = []
+    directory = Directory(
+        [
+            ServiceEntry("llm", "Hestia", "http://192.0.2.1:8080", "t"),
+            ServiceEntry("tts", "Hestia", "http://192.0.2.1:8093", "t"),
+            ServiceEntry("asr", "Atlas", "http://192.0.2.2:8091", "t"),
+        ],
+        "cache",
+    )
+    settings = translate_settings(llm=LlmSettings(terms=("API", "atlas")))
+    ts = TranslationSystem(
+        settings,
+        directory_factory=lambda s: directory,
+        pools_factory=lambda s, d: FakePools(FakeAsr(), FakeTts()),
+        llm_target_factory=lambda s, d: StaticTarget("http://llm"),
+        llm_factory=lambda t, s: got.append(s) or FakeLlm(),
+        capture_factory=FakeCapture(),
+        playback_sink=Sink(),
+        stream_factory=FakeStreams(),
+    )
+    assert got[-1].terms == ("API", "atlas", "Hestia")
+    assert ts.settings.llm.terms == ("API", "atlas")

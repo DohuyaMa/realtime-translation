@@ -1362,7 +1362,7 @@ Expected: збірка успішна (лише наш код і дрібні Py
 ```bash
 nix build .#rt-mt-rocm -L --max-jobs 4 2>&1 | tee /tmp/rt-mt-rocm.log | tail -40
 ```
-- Успіх → записати в spec §13 п.3 «збирається (nixpkgs `rocmSupport`, `rocmGpuTargets = [ "gfx900" ]`); runtime — експериментально, перевірка на SKTOP-NOTE17-NIXOS у SP5 Task 22 / SP3 T3».
+- Успіх → записати в spec §13 п.3 «збирається (nixpkgs `rocmSupport`, `rocmGpuTargets = [ "gfx900" ]`); runtime — експериментально, перевірка на NODE-C у SP5 Task 22 / SP3 T3».
 - Падіння збірки nixpkgs-пакета (не наш код) → у `nix/packages/speech-bundle.nix` додати в `meta` рядок `broken = variant == "rocm";` (з коментарем-посиланням на лог) (тоді `flattenRt` прибирає `rt-asr-rocm`/`rt-mt-rocm` з `packages`, `nix flake check` не падає), записати лог у spec §13 п.3 і перевірити знову після наступного bump nixpkgs. Власний `WITH_HIP` overrideAttrs **не** писати.
 - Нагадування: ROCm-варіанти лишаються «experimental» з апаратних причин (gfx90c офіційно не підтримується ROCm → `rocmGfxVersion = "9.0.0"` → `HSA_OVERRIDE_GFX_VERSION`), не через пакування.
 

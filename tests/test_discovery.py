@@ -8,13 +8,13 @@ from src.clients import Directory, ServiceEntry, discover, endpoints
 from src.core.runtime import EdgeSettings, LocalUrls
 
 PAYLOAD = {
-    "instance": "sktop",
+    "instance": "node-b",
     "generated_at": "2026-10-31T12:00:00Z",
     "services": [
         {
             "kind": "llm",
-            "node": "sktop",
-            "url": "http://sktop:8080",
+            "node": "node-b",
+            "url": "http://node-b:8080",
             "token": "t-l1",
             "tier": 1,
             "models": ["m"],
@@ -22,8 +22,8 @@ PAYLOAD = {
         },
         {
             "kind": "llm",
-            "node": "cyborg",
-            "url": "http://cyborg:8080/",
+            "node": "node-a",
+            "url": "http://node-a:8080/",
             "token": "t-l2",
             "tier": 2,
             "models": ["m"],
@@ -31,8 +31,8 @@ PAYLOAD = {
         },
         {
             "kind": "tts",
-            "node": "cyborg",
-            "url": "http://cyborg:8093",
+            "node": "node-a",
+            "url": "http://node-a:8093",
             "token": "t-t",
             "tier": None,
             "models": [],
@@ -67,9 +67,9 @@ def env(tmp_path):
 def test_discovery_first_reachable_django_and_cache_0600(env):
     run, cache, seen = env
     s, d = run({"d2": lambda r: httpx.Response(200, json=PAYLOAD)})
-    assert d.source == "django:http://d2" and d.instance == "sktop"
-    assert [e.key for e in d.services] == ["llm:sktop", "llm:cyborg", "tts:cyborg"]
-    assert d.services[1].url == "http://cyborg:8080"
+    assert d.source == "django:http://d2" and d.instance == "node-b"
+    assert [e.key for e in d.services] == ["llm:node-b", "llm:node-a", "tts:node-a"]
+    assert d.services[1].url == "http://node-a:8080"
     assert seen[-1] == ("d2", "/api/llm/app-services/", "Token drf-token")
     assert stat.S_IMODE(cache.stat().st_mode) == 0o600
     assert json.loads(cache.read_text()) == PAYLOAD
@@ -102,6 +102,12 @@ def directory():
     return Directory(parse(PAYLOAD)[1], "cache")
 
 
+def test_node_names_in_django_order_each_once():
+    """TASK-SYS-13: the glossary takes the node names from discovery."""
+    assert directory().node_names() == ("node-b", "node-a")
+    assert Directory().node_names() == ()
+
+
 def test_endpoints_local_first_then_allowed_in_order(tmp_path):
     lt = tmp_path / "local-token"
     lt.write_text("sha256:local\n")
@@ -109,10 +115,10 @@ def test_endpoints_local_first_then_allowed_in_order(tmp_path):
         local=LocalUrls(llm="http://127.0.0.1:8080", asr=None, tts=None),
         local_token_file=str(lt),
     )
-    eps = endpoints("llm", s, directory(), hostname="sktop")
+    eps = endpoints("llm", s, directory(), hostname="node-b")
     assert [(e.node, e.url, e.local) for e in eps] == [
-        ("sktop", "http://127.0.0.1:8080", True),
-        ("cyborg", "http://cyborg:8080", False),
+        ("node-b", "http://127.0.0.1:8080", True),
+        ("node-a", "http://node-a:8080", False),
     ]
     assert eps[0].credential.value == "t-l1"  # discovered token for the local node
     assert eps[0].credential.fallback_file == str(lt)
@@ -121,11 +127,11 @@ def test_endpoints_local_first_then_allowed_in_order(tmp_path):
 
 def test_endpoints_respect_allowed_services(tmp_path):
     s = EdgeSettings(
-        local=LocalUrls(llm=None, asr=None, tts=None), allowed_services=("tts:cyborg",)
+        local=LocalUrls(llm=None, asr=None, tts=None), allowed_services=("tts:node-a",)
     )
-    assert endpoints("llm", s, directory(), hostname="sktop") == []
-    assert [e.node for e in endpoints("tts", s, directory(), hostname="sktop")] == [
-        "cyborg"
+    assert endpoints("llm", s, directory(), hostname="node-b") == []
+    assert [e.node for e in endpoints("tts", s, directory(), hostname="node-b")] == [
+        "node-a"
     ]
 
 
@@ -135,7 +141,7 @@ def test_offline_local_worker_uses_local_token_file(tmp_path):
     s = EdgeSettings(
         local=LocalUrls(llm="http://127.0.0.1:8080"), local_token_file=str(lt)
     )
-    (e,) = endpoints("llm", s, Directory(), hostname="sktop")
+    (e,) = endpoints("llm", s, Directory(), hostname="node-b")
     assert e.credential.value == "sha256:local" and e.credential.offline is True
 
 
@@ -152,7 +158,7 @@ class Clock:
 
 
 def rotating_django(tokens):
-    """Django whose cyborg llm token changes on every call."""
+    """Django whose node-a llm token changes on every call."""
     calls = []
 
     def handle(req):
@@ -180,7 +186,7 @@ def test_401_triggers_rate_limited_rediscovery_and_retry(tmp_path):
     )
     clock = Clock()
     d.clock, d._last = clock, 0.0
-    ep = endpoints("llm", s, d, hostname="sktop")[-1]  # cyborg (rotating token)
+    ep = endpoints("llm", s, d, hostname="node-b")[-1]  # node-a (rotating token)
     assert ep.credential.value == "t-old"
     valid = {"t": "t-new"}
     seen = []
@@ -217,7 +223,7 @@ def test_periodic_refresh_pushes_new_tokens(tmp_path):
     d = discover(
         s, cache_path=tmp_path / "c.json", transport=httpx.MockTransport(handle)
     )
-    ep = endpoints("llm", s, d, hostname="sktop")[-1]
+    ep = endpoints("llm", s, d, hostname="node-b")[-1]
     d.min_refresh_s = 0.0
     d.start_periodic(0.02)
     try:
@@ -252,29 +258,29 @@ def _no_local(host):
 def test_own_node_without_local_url_goes_via_loopback():
     s = EdgeSettings(local=LocalUrls(asr=None, llm=None, tts=None))
     d = _dir(
-        ("asr", "SKTOP-NOTE27-NIXOS", "http://100.87.250.83:8091", "t-own"),
-        ("asr", "cyborg", "http://100.69.30.96:8091", "t-c"),
+        ("asr", "NODE-B", "http://192.0.2.2:8091", "t-own"),
+        ("asr", "node-a", "http://192.0.2.1:8091", "t-c"),
     )
-    eps = endpoints("asr", s, d, hostname="sktop-note27-nixos", local_address=_no_local)
+    eps = endpoints("asr", s, d, hostname="node-b", local_address=_no_local)
     assert [(e.node, e.url, e.local) for e in eps] == [
         (
-            "SKTOP-NOTE27-NIXOS",
+            "NODE-B",
             "http://127.0.0.1:8091",
             True,
         ),  # never its tailscale URL
-        ("cyborg", "http://100.69.30.96:8091", False),
+        ("node-a", "http://192.0.2.1:8091", False),
     ]
     assert eps[0].credential.value == "t-own"
 
 
 def test_own_node_by_local_url_host_and_by_config_node():
     d = _dir(
-        ("tts", "box", "http://100.69.30.96:8093", "t"),
+        ("tts", "box", "http://192.0.2.1:8093", "t"),
         ("tts", "far", "http://100.1.1.1:8093", "t2"),
     )
     s = EdgeSettings(local=LocalUrls(asr=None, tts="http://127.0.0.1:9993"))
     eps = endpoints(
-        "tts", s, d, hostname="other", local_address=lambda h: h == "100.69.30.96"
+        "tts", s, d, hostname="other", local_address=lambda h: h == "192.0.2.1"
     )
     assert [(e.node, e.url) for e in eps] == [
         ("box", "http://127.0.0.1:9993"),  # explicit local.tts wins
@@ -284,7 +290,7 @@ def test_own_node_by_local_url_host_and_by_config_node():
     eps = endpoints("tts", s, d, hostname="other", local_address=_no_local)
     assert [(e.node, e.url, e.local) for e in eps] == [
         ("far", "http://127.0.0.1:8093", True),
-        ("box", "http://100.69.30.96:8093", False),
+        ("box", "http://192.0.2.1:8093", False),
     ]
 
 
@@ -340,15 +346,13 @@ def test_choices_ignore_pin_and_do_not_register():
 def test_is_local_address_uses_host_addresses(monkeypatch):
     from src.clients import discovery
 
-    monkeypatch.setattr(
-        discovery, "host_addresses", lambda: frozenset({"100.69.30.96"})
-    )
-    assert discovery.is_local_address("100.69.30.96")
+    monkeypatch.setattr(discovery, "host_addresses", lambda: frozenset({"192.0.2.1"}))
+    assert discovery.is_local_address("192.0.2.1")
     assert discovery.is_local_address("127.0.0.1") and discovery.is_local_address(
         "localhost"
     )
-    assert not discovery.is_local_address("100.64.0.1")
-    assert not discovery.is_local_address("cyborg")
+    assert not discovery.is_local_address("198.51.100.1")
+    assert not discovery.is_local_address("node-a")
 
 
 def test_loopback_substitution_is_logged_once_per_change():

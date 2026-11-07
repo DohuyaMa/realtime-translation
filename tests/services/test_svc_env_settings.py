@@ -210,10 +210,10 @@ def test_listen_addresses_parsing():
         compute_gpu="float16",
         settings_cls=AsrSettings,
     )
-    env = {"RT_LISTEN_ADDRESSES": " 127.0.0.1, 100.69.30.96,127.0.0.1,::1 "}
+    env = {"RT_LISTEN_ADDRESSES": " 127.0.0.1, 192.0.2.1,127.0.0.1,::1 "}
     assert base_from_env(env, **kw)["listen_addresses"] == (
         "127.0.0.1",
-        "100.69.30.96",
+        "192.0.2.1",
         "::1",
     )
     for bad in ("localhost", "127.0.0.1,example.org", " , "):

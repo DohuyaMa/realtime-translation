@@ -202,10 +202,10 @@ Expected: у списку "will be built" лише дрібні похідні (
 Run: `nix develop .#bench-cpu -c python -c "import ctranslate2, faster_whisper, onnxruntime, kokoro, sentencepiece, jiwer, sacrebleu, psutil, pynvml, pyarrow, soundfile, yaml; print(ctranslate2.__version__, sorted(ctranslate2.get_supported_compute_types('cpu')))"`
 Expected: `4.8.x ['float32', 'int8', 'int8_float32']` (версія — з lock після SP2 Task 0)
 
-- [ ] **Step 6: Перевірити GPU-shell (лише x86_64-linux, cyborg)**
+- [ ] **Step 6: Перевірити GPU-shell (лише x86_64-linux, node-a)**
 
 Run: `nix config show substituters`
-Expected: містить `https://cache.nixos-cuda.org`. Якщо **ні** — зупинитись: це SP3 Task 7a (модуль `common/modules/nix/cuda-substituter.nix`, імпорт на cyborg і SKTOP-NOTE27-NIXOS); суть налаштування:
+Expected: містить `https://cache.nixos-cuda.org`. Якщо **ні** — зупинитись: це SP3 Task 7a (модуль `common/modules/nix/cuda-substituter.nix`, імпорт на node-a і NODE-B); суть налаштування:
 ```nix
 nix.settings.extra-substituters = [ "https://cache.nixos-cuda.org" ];
 nix.settings.extra-trusted-public-keys = [ "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=" ];
@@ -3292,8 +3292,8 @@ def test_evaluate_pass_fail_missing():
 def test_thresholds_file_has_all_gates():
     gates = th.load_thresholds()
     assert set(gates) == {"asr-cuda", "asr-cpu", "mt-cuda", "mt-cpu", "tts-cpu", "tts-cuda",
-                          "system-cyborg"}
-    assert gates["system-cyborg"]["resources.device_used_peak_mib"] == {"max": 7577}
+                          "system-node-a"}
+    assert gates["system-node-a"]["resources.device_used_peak_mib"] == {"max": 7577}
 ```
 
 - [ ] **Step 2: Запустити — має впасти**
@@ -3468,7 +3468,7 @@ gates:
     metrics.first_chunk.p95: {max: 0.25}
     metrics.sanity_rate: {min: 1.0}
     resources.vram_peak_mib: {max: 921}
-  system-cyborg:   # EXAMPLE profile (historical absolute threshold for an 8 GiB card)
+  system-node-a:   # EXAMPLE profile (historical absolute threshold for an 8 GiB card)
     resources.device_used_peak_mib: {max: 7577}
     metrics.error_count: {max: 0}
   system-host:     # GENERIC admission check for ANY host (overview §7 C0, SP3 §7.3)
@@ -4602,7 +4602,7 @@ git commit -m "feat(bench): add asr/mt/tts runners and bench CLI with gates"
 **Interfaces:**
 - Consumes: `evaluate`, `gate_passed`, `load_thresholds` (Task 13); `ResourceSampler`, `auto_probe` (Task 14); `load_asr_dir`, `read_audio_16k`, `load_mt_pair` (Task 15); `host_info`, `settings_from_args` (Task 16); `WhisperEngine` (Task 10); `Ct2NllbTranslator` (Task 8); `prepare_model` (Task 5).
 - Produces: `matrix.run_matrix(matrix_path: Path, profile: str, out_dir: Path, thresholds_path: Path, runner=default_runner) -> tuple[list[dict], bool]` (пише `out_dir/summary.md`); `matrix.default_runner(cmd: list[str], out_path: Path, env: dict[str, str]) -> int`; `system_load.run(args, *, probe=None, spawn=None) -> dict` (`metrics.requests`, `metrics.error_count`, `metrics.errors`, `resources.device_used_peak_mib`, **`resources.device_total_mib`, `resources.device_used_peak_fraction`** = peak/total — для generic gate `system-host`).
-- Cluster-generic (overview §7 C0): `system` приймає `--host-profile <name>` — секцію `hosts.<name>` у `matrix.yml` зі списком co-located сервісів (`asr`/`mt`/`tts` з model/device/compute) і чи вантажити llama; профілі `cyborg`/`note17`/`cpu-box` — лише **приклади**, новий хост = новий профіль-дані, без змін коду. У тест цього Task додати `test_system_reports_peak_fraction` (фейковий probe: total 8000, peak 7000 → fraction 0.875, gate `system-host` PASS; peak 7300 → FAIL).
+- Cluster-generic (overview §7 C0): `system` приймає `--host-profile <name>` — секцію `hosts.<name>` у `matrix.yml` зі списком co-located сервісів (`asr`/`mt`/`tts` з model/device/compute) і чи вантажити llama; профілі `node-a`/`note17`/`cpu-box` — лише **приклади**, новий хост = новий профіль-дані, без змін коду. У тест цього Task додати `test_system_reports_peak_fraction` (фейковий probe: total 8000, peak 7000 → fraction 0.875, gate `system-host` PASS; peak 7300 → FAIL).
 
 - [ ] **Step 1: Написати тест**
 
@@ -4667,7 +4667,7 @@ def test_repo_matrix_is_valid():
 
     data = yaml.safe_load(Path("scripts/bench/matrix.yml").read_text())
     gates = yaml.safe_load(DEFAULT_THRESHOLDS.read_text())["gates"]
-    assert {"cyborg", "note17", "cpu-box"} <= set(data["profiles"])
+    assert {"node-a", "note17", "cpu-box"} <= set(data["profiles"])
     parser = cli.build_parser()
     for cases in data["profiles"].values():
         names = [c["name"] for c in cases]
@@ -4886,9 +4886,9 @@ def run(args, *, probe=None, spawn=None) -> dict:
 ```yaml
 # Benchmark matrix (spec §6.2). Each case runs in its own process:
 #   python -m scripts.bench <cmd...> --out <out-dir>/<name>.json
-# cyborg: run inside `nix develop .#bench-gpu` (has CUDA + CPU providers).
+# node-a: run inside `nix develop .#bench-gpu` (has CUDA + CPU providers).
 profiles:
-  cyborg:
+  node-a:
     - name: asr-turbo-cuda
       gate: asr-cuda
       cmd: [asr, --model, whisper-large-v3-turbo, --device, cuda, --compute-type, int8_float16, --beam, 3, --vad, file]
@@ -4974,14 +4974,14 @@ git commit -m "feat(bench): add benchmark matrix runner, profiles and system loa
 
 > Ці завдання не TDD: це виміри, що підтверджують або змінюють defaults зі spec. Кожне закінчується оновленням spec (цифри + рішення) і комітом. `bench-data/`, `bench-results/` не комітяться. Нижче `DATE=$(date +%F)`.
 
-### Task 18: Провізіонування, дані й CPU-smoke на cyborg
+### Task 18: Провізіонування, дані й CPU-smoke на node-a
 
 **Files:**
 - Modify: немає (лише локальні артефакти в `~/.cache/rt-speech/models`, `bench-data/`, `bench-results/`)
 
 **Interfaces:**
 - Consumes: `rt-models` CLI (Task 6), `python -m scripts.bench` (Tasks 15–16), golden-тест (Task 9).
-- Produces: провізіоновані моделі в `~/.cache/rt-speech/models/rt/<alias>`; `bench-data/{asr,mt}`; `bench-results/cyborg/$DATE/smoke-*.json`.
+- Produces: провізіоновані моделі в `~/.cache/rt-speech/models/rt/<alias>`; `bench-data/{asr,mt}`; `bench-results/node-a/$DATE/smoke-*.json`.
 
 - [ ] **Step 1: Завантажити всі моделі реєстру (~5.2 GB)**
 
@@ -5018,7 +5018,7 @@ printf '%s\n' "Точний текст, який було сказано." > ben
 - [ ] **Step 6: CPU-smoke трьох сервісів**
 
 ```bash
-DATE=$(date +%F); OUT=bench-results/cyborg/$DATE
+DATE=$(date +%F); OUT=bench-results/node-a/$DATE
 nix develop .#bench-cpu -c python -m scripts.bench mt --device cpu --threads 4 --out $OUT/smoke-mt-cpu.json --gate mt-cpu
 nix develop .#bench-cpu -c python -m scripts.bench asr --device cpu --model whisper-small --threads 4 --limit 10 --out $OUT/smoke-asr-cpu.json
 nix develop .#bench-cpu -c python -m scripts.bench tts --device cpu --threads 4 --out $OUT/smoke-tts-cpu.json
@@ -5032,15 +5032,15 @@ Expected: завершується успішно (exit 0) без мережев
 
 ---
 
-### Task 19: GPU-матриця на `<cuda-host>` (приклад: cyborg), системний тест і рішення за defaults класу cuda
+### Task 19: GPU-матриця на `<cuda-host>` (приклад: node-a), системний тест і рішення за defaults класу cuda
 
 **Files:**
 - Modify (лише якщо цього вимагає рішення): `src/services/tts/engines.py` (`DEFAULT_TTS_ENGINE`), `src/services/asr/whisper_engine.py` (`STREAMING_VAD`), `src/services/common/device.py` (`_DEFAULT_COMPUTE[("tts","cpu")]`, `_DEFAULT_MODEL[("asr","cuda")]`) і відповідні тести
-- Modify: `docs/superpowers/specs/2026-10-06-model-optimization-design.md` (§4.6 cyborg, новий §11 "Виміряні результати")
+- Modify: `docs/superpowers/specs/2026-10-06-model-optimization-design.md` (§4.6 node-a, новий §11 "Виміряні результати")
 
 **Interfaces:**
 - Consumes: `matrix`, `system` підкоманди (Tasks 16–17), провізіоновані моделі (Task 18).
-- Produces: `bench-results/cyborg/$DATE/summary.md`, `system.json`; оновлені defaults і spec.
+- Produces: `bench-results/node-a/$DATE/summary.md`, `system.json`; оновлені defaults і spec.
 
 - [ ] **Step 1: Перевірити CUDA у bench-gpu**
 
@@ -5052,10 +5052,10 @@ Expected: `1 [... 'int8_float16' ...] ['CUDAExecutionProvider', ..., 'CPUExecuti
 Run: `nvidia-smi --query-gpu=memory.used --format=csv,noheader`
 Expected: < 500 MiB (llama завантажує модель ліниво; якщо більше — дочекатись простою або виміряти як є і зазначити в spec).
 
-- [ ] **Step 3: Матриця `cyborg`**
+- [ ] **Step 3: Матриця `node-a`**
 
-Run: `DATE=$(date +%F); nix develop .#bench-gpu -c python -m scripts.bench matrix --profile cyborg --out-dir bench-results/cyborg/$DATE`
-Expected: `bench-results/cyborg/$DATE/summary.md` з 15 рядками і `Overall: PASS`. Якщо `FAIL` — у JSON відповідного кейсу поле з `FAIL` у `gate.checks` (для матриці перерахувати: `python -m scripts.bench <cmd з matrix.yml> --gate <gate> --out /tmp/x.json`) і застосувати драбину spec §4.6.
+Run: `DATE=$(date +%F); nix develop .#bench-gpu -c python -m scripts.bench matrix --profile node-a --out-dir bench-results/node-a/$DATE`
+Expected: `bench-results/node-a/$DATE/summary.md` з 15 рядками і `Overall: PASS`. Якщо `FAIL` — у JSON відповідного кейсу поле з `FAIL` у `gate.checks` (для матриці перерахувати: `python -m scripts.bench <cmd з matrix.yml> --gate <gate> --out /tmp/x.json`) і застосувати драбину spec §4.6.
 
 - [ ] **Step 4: Завантажити модель llama і виміряти її пік**
 
@@ -5069,7 +5069,7 @@ Expected: JSON-відповідь `/models/load` з `model_path`; `memory.used` 
 
 - [ ] **Step 5: Системний тест (llama завантажена + ASR + MT, 5 хв)**
 
-Run: `DATE=$(date +%F); H=cyborg   # приклад <cuda-host>
+Run: `DATE=$(date +%F); H=node-a   # приклад <cuda-host>
 nix develop .#bench-gpu -c python -m scripts.bench system --duration 300 --host-profile $H --out bench-results/$H/$DATE/system.json --gate system-host`
 Expected: `gate system-host: PASS` (`resources.device_used_peak_fraction` ≤ 0.90, `metrics.error_count` = 0). Якщо FAIL — драбина spec §4.6: повторити з `--asr-model whisper-small`; якщо PASS — змінити default (Step 7d).
 
@@ -5094,7 +5094,7 @@ Expected: PASS.
 - [ ] **Step 8: Оновити spec**
 
 У `docs/superpowers/specs/2026-10-06-model-optimization-design.md`:
-- §4.6 таблиця cyborg: колонку "VRAM (оцінка)" перейменувати на "VRAM (виміряно $DATE)" і вписати `L` (Step 4), `asr-turbo-cuda.resources.vram_peak_mib`, `mt-nllb-cuda.resources.vram_peak_mib`, суму і `system.resources.device_used_peak_mib`;
+- §4.6 таблиця node-a: колонку "VRAM (оцінка)" перейменувати на "VRAM (виміряно $DATE)" і вписати `L` (Step 4), `asr-turbo-cuda.resources.vram_peak_mib`, `mt-nllb-cuda.resources.vram_peak_mib`, суму і `system.resources.device_used_peak_mib`;
 - додати в кінець розділ `## 11. Виміряні результати` з копією таблиці `summary.md`, результатом `system` і рішеннями a–e (одним рядком кожне, з цифрами);
 - якщо рішення змінили defaults — оновити §4.2/§4.3/§4.4/§4.8 відповідно;
 - результат gate `system-host` (PASS/FAIL, пік MiB і частка, обрані моделі) — калібрує правила класу cuda (spec §4.6); для конкретних розміщень admission check повторюється per host (SP3 Task 10 Step 2; overview §7 C0).
@@ -5103,7 +5103,7 @@ Expected: PASS.
 
 ```bash
 git add docs/superpowers/specs/2026-10-06-model-optimization-design.md src/services tests/services
-git commit -m "docs(models): record cyborg benchmark results and finalize defaults"
+git commit -m "docs(models): record node-a benchmark results and finalize defaults"
 ```
 
 ---
@@ -5116,7 +5116,7 @@ git commit -m "docs(models): record cyborg benchmark results and finalize defaul
 
 **Interfaces:**
 - Consumes: `convert_nllb_ct2` (Task 9), `load_mt_pair`, `chrf` (Tasks 13, 15), `to_nllb_code` (Task 7).
-- Produces: `bench-results/cyborg/$DATE/mt-{own,pinned}-cpu.json`, `mt-hf-fp32.json`; висновок gate'ів у spec.
+- Produces: `bench-results/node-a/$DATE/mt-{own,pinned}-cpu.json`, `mt-hf-fp32.json`; висновок gate'ів у spec.
 
 - [ ] **Step 1: Створити `scripts/model_tools/nllb_hf_reference.py`**
 
@@ -5193,7 +5193,7 @@ Expected: JSON з `"quantization": "int8"`, `"converter": "ctranslate2 4.8.0"`; 
 - [ ] **Step 3: Виміряти обидва джерела однаково (CPU, beam 4)**
 
 ```bash
-DATE=$(date +%F); OUT=bench-results/cyborg/$DATE
+DATE=$(date +%F); OUT=bench-results/node-a/$DATE
 nix develop .#bench-cpu -c python -m scripts.bench mt --device cpu --threads 8 --beams 4 --latency-samples 5 \
   --model $HOME/.cache/rt-speech/models/own/nllb-600m-int8-own --out $OUT/mt-own-cpu.json
 nix develop .#bench-cpu -c python -m scripts.bench mt --device cpu --threads 8 --beams 4 --latency-samples 5 \
@@ -5203,13 +5203,13 @@ Expected: обидва файли створені.
 
 - [ ] **Step 4: Source gate (|ΔchrF| ≤ 0.5)**
 
-Run: `DATE=$(date +%F); OUT=bench-results/cyborg/$DATE; nix develop .#bench-cpu -c python -c "import json,sys; a=json.load(open('$OUT/mt-own-cpu.json'))['metrics']['chrf']; b=json.load(open('$OUT/mt-pinned-cpu.json'))['metrics']['chrf']; d={k: round(abs(a[k]-b[k]),2) for k in a}; print(d, 'PASS' if max(d.values())<=0.5 else 'FAIL')"`
+Run: `DATE=$(date +%F); OUT=bench-results/node-a/$DATE; nix develop .#bench-cpu -c python -c "import json,sys; a=json.load(open('$OUT/mt-own-cpu.json'))['metrics']['chrf']; b=json.load(open('$OUT/mt-pinned-cpu.json'))['metrics']['chrf']; d={k: round(abs(a[k]-b[k]),2) for k in a}; print(d, 'PASS' if max(d.values())<=0.5 else 'FAIL')"`
 Expected: `PASS`. Якщо `FAIL` — default MT-джерело переходить на власну конвертацію: у spec §4.7 і §11 записати, що на хостах `RT_MODEL=<абсолютний шлях до own-конвертації>` (rsync теки разом з `.rt-manifest.json`), і підняти OQ5 (приватне HF-дзеркало) до власника.
 
 - [ ] **Step 5: HF fp32 reference і quantization gate**
 
 ```bash
-DATE=$(date +%F); OUT=bench-results/cyborg/$DATE
+DATE=$(date +%F); OUT=bench-results/node-a/$DATE
 nix develop .#model-tools -c python -m scripts.model_tools.nllb_hf_reference --beams 4 --out $OUT/mt-hf-fp32.json
 nix develop .#bench-cpu -c python -c "import json; h=json.load(open('$OUT/mt-hf-fp32.json'))['metrics']['chrf']; c=json.load(open('$OUT/mt-pinned-cpu.json'))['metrics']['chrf']; ok=all(c[k]>=h[k]-1.0 for k in h); print({k:(round(h[k],2),round(c[k],2)) for k in h}, 'PASS' if ok else 'FAIL')"
 ```
@@ -5224,19 +5224,19 @@ git commit -m "feat(models): add NLLB HF reference script and record MT source/q
 
 ---
 
-### Task 21: Калібрування інших класів заліза (rocm iGPU, cuda з іншим VRAM, cpu) — на прикладних хостах (напр. SKTOP-NOTE17-NIXOS, SKTOP-NOTE27-NIXOS, CPU-бокс)
+### Task 21: Калібрування інших класів заліза (rocm iGPU, cuda з іншим VRAM, cpu) — на прикладних хостах (напр. NODE-C, NODE-B, CPU-бокс)
 
 **Files:**
 - Modify: `docs/superpowers/specs/2026-10-06-model-optimization-design.md` (§4.6 NOTE17/NOTE27/CPU, §11)
 
 **Interfaces:**
-- Consumes: профілі `note17`, `cyborg`, `cpu-box` (Task 17); моделі з Task 18.
+- Consumes: профілі `note17`, `node-a`, `cpu-box` (Task 17); моделі з Task 18.
 - Produces: виміряні таблиці бюджету для кожного хоста; рішення для NOTE27 за правилом `F = V − L − 0.6 GiB`.
 
 - [ ] **Step 1: Синхронізувати репо, моделі й дані на NOTE17**
 
 ```bash
-H=SKTOP-NOTE17-NIXOS
+H=NODE-C
 rsync -a --delete --exclude bench-results ./ $H:rt-bench/
 ssh $H 'mkdir -p ~/.cache/rt-speech/models/rt'
 rsync -a ~/.cache/rt-speech/models/rt/{whisper-small,whisper-medium,nllb-200-distilled-600M-ct2-int8,kokoro-82m-v1.0-onnx} $H:.cache/rt-speech/models/rt/
@@ -5246,14 +5246,14 @@ Expected: 4 рядки `ok`.
 
 - [ ] **Step 2: Матриця `note17` (llama у простої; зафіксувати `uptime`)**
 
-Run: `H=SKTOP-NOTE17-NIXOS; ssh $H 'uptime; cd rt-bench && nix develop .#bench-cpu -c python -m scripts.bench matrix --profile note17 --out-dir bench-results/note17/'"$(date +%F)"`
-Expected: `summary.md`, `Overall: PASS`. Потім `rsync -a SKTOP-NOTE17-NIXOS:rt-bench/bench-results/note17 bench-results/`.
+Run: `H=NODE-C; ssh $H 'uptime; cd rt-bench && nix develop .#bench-cpu -c python -m scripts.bench matrix --profile note17 --out-dir bench-results/note17/'"$(date +%F)"`
+Expected: `summary.md`, `Overall: PASS`. Потім `rsync -a NODE-C:rt-bench/bench-results/note17 bench-results/`.
 Якщо `asr-small-cpu4` не проходить RTF — записати і запропонувати `RT_NUM_THREADS=6` для ASR (OQ4: конкуренція за CPU).
 
 - [ ] **Step 3: NOTE27 — визначити `V`, `L`, RAM**
 
 ```bash
-H=SKTOP-NOTE27-NIXOS
+H=NODE-B
 ssh $H 'nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv; free -m; curl -s http://127.0.0.1:8080/models'
 ```
 Завантажити модель llama з переліку `/models` (`curl -s -X POST "http://127.0.0.1:8080/models/load?model_name=<name>"` + chat-запит як у Task 19 Step 4) і знову `nvidia-smi` → `L`.
@@ -5261,13 +5261,13 @@ Expected: відомі `V` (MiB), `L` (MiB), вільна RAM. Обчислит�
 
 - [ ] **Step 4: NOTE27 — виміри за обраним рядком**
 
-- Якщо `F ≥ 1024` і на хості є `cache.nixos-cuda.org` (`ssh SKTOP-NOTE27-NIXOS nix config show substituters`): синхронізувати як у Step 1 (плюс `whisper-large-v3-turbo`) і запустити `matrix --profile cyborg` у `.#bench-gpu`.
+- Якщо `F ≥ 1024` і на хості є `cache.nixos-cuda.org` (`ssh NODE-B nix config show substituters`): синхронізувати як у Step 1 (плюс `whisper-large-v3-turbo`) і запустити `matrix --profile node-a` у `.#bench-gpu`.
 - Інакше: `matrix --profile note17` у `.#bench-cpu` (лише CPU) і перевірити, що пікові RSS ASR+MT+TTS разом вміщаються у вільну RAM (OQ2).
 Expected: `summary.md` для NOTE27; рядок у spec з виміряними значеннями.
 
 - [ ] **Step 5 (опційно): CPU-бокс**
 
-Run (sktop-nixos-top, після синхронізації як у Step 1): `ssh sktop-nixos-top 'cd rt-bench && nix develop .#bench-cpu -c python -m scripts.bench matrix --profile cpu-box --out-dir bench-results/cpu-box/'"$(date +%F)"`
+Run (node-d, після синхронізації як у Step 1): `ssh node-d 'cd rt-bench && nix develop .#bench-cpu -c python -m scripts.bench matrix --profile cpu-box --out-dir bench-results/cpu-box/'"$(date +%F)"`
 Expected: `summary.md` (без gate'ів); записати RTF/латентність як підтвердження "batch-only".
 
 - [ ] **Step 6: Оновити spec §4.6 (NOTE17, NOTE27, CPU) і §11; закомітити**
@@ -5316,18 +5316,18 @@ python.withPackages (ps: with ps; [
 
 - [ ] **Step 2: Зібрати на NOTE17** (репо на хості — `git clone` з GitHub, як усюди; overview §4.5a)
 
-Run: `ssh SKTOP-NOTE17-NIXOS 'cd rt-bench && git pull --ff-only && nix build --impure -o result-ct2-rocm --expr "let pkgs = import (builtins.getFlake (toString ./.)).inputs.nixpkgs { system = \"x86_64-linux\"; config.allowUnfree = true; }; in import ./scripts/bench/nix/ctranslate2-rocm.nix { inherit pkgs; }"'`
+Run: `ssh NODE-C 'cd rt-bench && git pull --ff-only && nix build --impure -o result-ct2-rocm --expr "let pkgs = import (builtins.getFlake (toString ./.)).inputs.nixpkgs { system = \"x86_64-linux\"; config.allowUnfree = true; }; in import ./scripts/bench/nix/ctranslate2-rocm.nix { inherit pkgs; }"'`
 Expected: `result-ct2-rocm/bin/python` існує. Якщо збірка nixpkgs-пакета падає — NO-GO (Step 5) з текстом помилки (і та сама помилка позначить SP2 `rt-*-rocm` як `meta.broken`, SP2 Task 5 Step 5).
 
 - [ ] **Step 3: Перевірити пристрій**
 
-Run: `ssh SKTOP-NOTE17-NIXOS 'cd rt-bench && HSA_OVERRIDE_GFX_VERSION=9.0.0 ./result-ct2-rocm/bin/python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count(), sorted(ctranslate2.get_supported_compute_types(\"cuda\")))"'`
+Run: `ssh NODE-C 'cd rt-bench && HSA_OVERRIDE_GFX_VERSION=9.0.0 ./result-ct2-rocm/bin/python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count(), sorted(ctranslate2.get_supported_compute_types(\"cuda\")))"'`
 Expected: `1 [...]` (підтверджує припущення A5 про device-рядок `cuda`).
 
 - [ ] **Step 4: Бенч і 30-хв soak**
 
 ```bash
-ssh SKTOP-NOTE17-NIXOS 'cd rt-bench && export HSA_OVERRIDE_GFX_VERSION=9.0.0 PYTHONPATH=$PWD && \
+ssh NODE-C 'cd rt-bench && export HSA_OVERRIDE_GFX_VERSION=9.0.0 PYTHONPATH=$PWD && \
   ./result-ct2-rocm/bin/python -m scripts.bench asr --device rocm --model whisper-small --compute-type int8_float16 --gpu-probe rocm --out bench-results/note17/rocm-asr-small.json && \
   timeout 1800 bash -c "while ./result-ct2-rocm/bin/python -m scripts.bench asr --device rocm --model whisper-small --compute-type int8_float16 --gpu-probe rocm --limit 20 --out /tmp/soak.json; do :; done"; echo exit=$?'
 ```

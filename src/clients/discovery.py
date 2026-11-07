@@ -122,6 +122,14 @@ class Directory:
                     cred.value, cred.offline = token, False
         return True
 
+    def node_names(self) -> tuple[str, ...]:
+        """Names of the nodes Django lists services on, in its order, each
+        once: they are spoken in the speech, so they join the LLM glossary
+        (``{{terms}}``) instead of being written into the prompt."""
+        with self._lock:
+            services = list(self.services)
+        return tuple(dict.fromkeys(e.node for e in services if e.node))
+
     def token_for(self, kind: str, node: str) -> Optional[str]:
         self.refresh()
         return self._token(kind, node)

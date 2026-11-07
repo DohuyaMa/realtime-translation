@@ -635,11 +635,11 @@ def test_run_service_runs_uvicorn_on_bound_sockets(monkeypatch):
         calls.append((self.config.app, self.config.workers, sockets))
 
     monkeypatch.setattr(uvicorn.Server, "run", fake_run)
-    settings = _settings(port=9999, listen_addresses=("127.0.0.1", "100.64.0.1"))
+    settings = _settings(port=9999, listen_addresses=("127.0.0.1", "198.51.100.1"))
     app = object()
     assert run_service(lambda env: settings, lambda s: app) == 0
     assert calls[0] == "info"
-    assert calls[1] == (("127.0.0.1", "100.64.0.1"), 9999)
+    assert calls[1] == (("127.0.0.1", "198.51.100.1"), 9999)
     assert calls[2] == (app, 1, ["s"])
 
 

@@ -59,12 +59,12 @@ def test_status_panel_shows_serving_nodes(app):
         {
             "discovery": "cache",
             "active": {
-                "asr": {"url": "http://127.0.0.1:8091", "node": "sktop", "local": True},
+                "asr": {"url": "http://127.0.0.1:8091", "node": "node-b", "local": True},
                 "tts": None,
             },
             "session": {
-                "active": "http://cyborg:8080",
-                "node": "cyborg",
+                "active": "http://node-a:8080",
+                "node": "node-a",
                 "session_id": "s1",
                 "local": False,
                 "down": ["http://127.0.0.1:8080"],
@@ -77,11 +77,11 @@ def test_status_panel_shows_serving_nodes(app):
         }
     )
     detail = panel._details["llm"].text()
-    assert "cyborg" in detail and "s1" in detail and "127.0.0.1:8080" in detail
+    assert "node-a" in detail and "s1" in detail and "127.0.0.1:8080" in detail
     assert panel._texts["llm"].text() == "сесія"
     assert panel._texts["asr"].text() == "1/1 готові"
     asr = panel._details["asr"].text()
-    assert "sktop" in asr and "локальний" in asr and "кеш" in asr
+    assert "node-b" in asr and "локальний" in asr and "кеш" in asr
 
 
 @pytest.mark.parametrize(
@@ -428,7 +428,7 @@ def test_status_panel_marks_offline_local_worker(app):
             "discovery": "none",
             "session": {
                 "active": "http://127.0.0.1:8080",
-                "node": "sktop",
+                "node": "node-b",
                 "local": True,
                 "offline": True,
             },
@@ -441,25 +441,25 @@ def test_status_panel_marks_offline_local_worker(app):
 def test_allowed_services_selection(app):
     from src.clients import ServiceEntry
 
-    s = resolve_edge_settings({"services": {"allowed_services": ["llm:cyborg"]}}, {})
+    s = resolve_edge_settings({"services": {"allowed_services": ["llm:node-a"]}}, {})
     from src.ui.widgets.settings_dialog import EndpointsTab
 
     tab = EndpointsTab(
         s,
         services=[
-            ServiceEntry("llm", "cyborg", "http://c:8080", "t"),
-            ServiceEntry("tts", "cyborg", "http://c:8093", "t"),
+            ServiceEntry("llm", "node-a", "http://c:8080", "t"),
+            ServiceEntry("tts", "node-a", "http://c:8093", "t"),
         ],
     )
     assert not tab.allow_all.isChecked()
-    assert tab.allowed_values() == ["llm:cyborg"]
+    assert tab.allowed_values() == ["llm:node-a"]
     assert tab.allowed.isEnabled()  # always selectable
     keys = [
         tab.allowed.item(i).data(Qt.ItemDataRole.UserRole)
         for i in range(tab.allowed.count())
     ]
-    tab.allowed.item(keys.index("tts:cyborg")).setCheckState(Qt.CheckState.Checked)
-    assert sorted(tab.allowed_values()) == ["llm:cyborg", "tts:cyborg"]
+    tab.allowed.item(keys.index("tts:node-a")).setCheckState(Qt.CheckState.Checked)
+    assert sorted(tab.allowed_values()) == ["llm:node-a", "tts:node-a"]
     tab.allow_all.setChecked(True)
     assert tab.values()["services.allowed_services"] is None
     tab.allowed.item(0).setCheckState(
@@ -560,7 +560,7 @@ def test_asr_panel_lists_cached_models_and_applies_changes(app):
     )
     tab = AsrTab(
         s,
-        [_ep("cyborg", "http://127.0.0.1:8091", True)],
+        [_ep("node-a", "http://127.0.0.1:8091", True)],
         lambda e: client,
         Background(sync=True),
     )
@@ -598,7 +598,7 @@ def test_tts_voice_picker_from_service(app):
     s = resolve_edge_settings({"services": {"tts": {"voice": "bf_emma"}}}, {})
     tab = TtsTab(
         s,
-        [_ep("cyborg", "http://127.0.0.1:8093", True, "tts")],
+        [_ep("node-a", "http://127.0.0.1:8093", True, "tts")],
         lambda e: client,
         Background(sync=True),
     )
@@ -667,25 +667,25 @@ def test_use_choice_lists_local_via_loopback(app):
     s = resolve_edge_settings(
         {
             "services": {
-                "local": {"node": "sktop", "asr": None},
-                "use": {"tts": "cyborg"},
+                "local": {"node": "node-b", "asr": None},
+                "use": {"tts": "node-a"},
             }
         },
         {},
     )
     services = [
-        ServiceEntry("asr", "sktop", "http://100.64.0.2:8091", "t"),
-        ServiceEntry("asr", "cyborg", "http://100.64.0.1:8091", "t"),
-        ServiceEntry("tts", "cyborg", "http://100.64.0.1:8093", "t"),
+        ServiceEntry("asr", "node-b", "http://198.51.100.2:8091", "t"),
+        ServiceEntry("asr", "node-a", "http://198.51.100.1:8091", "t"),
+        ServiceEntry("tts", "node-a", "http://198.51.100.1:8093", "t"),
     ]
     tab = EndpointsTab(s, services=services)
     asr = tab.use["asr"]
-    assert [asr.itemData(i) for i in range(asr.count())] == [None, "sktop", "cyborg"]
+    assert [asr.itemData(i) for i in range(asr.count())] == [None, "node-b", "node-a"]
     assert "127.0.0.1:8091" in asr.itemText(1) and "локальний" in asr.itemText(1)
-    assert tab.use["tts"].currentData() == "cyborg"
+    assert tab.use["tts"].currentData() == "node-a"
     asr.setCurrentIndex(2)
     v = tab.values()
-    assert v["services.use.asr"] == "cyborg" and v["services.use.tts"] == "cyborg"
+    assert v["services.use.asr"] == "node-a" and v["services.use.tts"] == "node-a"
     assert "services.use.llm" not in v  # chosen in the Переклад tab
 
 
@@ -694,23 +694,23 @@ def test_status_panel_use_combo_emits_choice(app):
     got = []
     panel.use_changed.connect(lambda k, n: got.append((k, n)))
     status = {
-        "use": {"asr": None, "tts": "cyborg", "llm": None},
+        "use": {"asr": None, "tts": "node-a", "llm": None},
         "choices": {
-            "asr": [{"node": "sktop", "url": "http://127.0.0.1:8091", "local": True}],
+            "asr": [{"node": "node-b", "url": "http://127.0.0.1:8091", "local": True}],
             "tts": [
-                {"node": "cyborg", "url": "http://100.64.0.1:8093", "local": False}
+                {"node": "node-a", "url": "http://198.51.100.1:8093", "local": False}
             ],
             "llm": [],
         },
         "health": {},
     }
     panel.update_status(status)
-    assert panel._use["tts"].currentData() == "cyborg"
+    assert panel._use["tts"].currentData() == "node-a"
     box = panel._use["asr"]
-    assert box.itemText(1) == "sktop (http://127.0.0.1:8091), локальний"
+    assert box.itemText(1) == "node-b (http://127.0.0.1:8091), локальний"
     box.setCurrentIndex(1)
     box.activated.emit(1)
-    assert got == [("asr", "sktop")]
+    assert got == [("asr", "node-b")]
     panel.update_status(status)  # same choices: selection not reset
     assert box.currentIndex() == 1
 
@@ -718,11 +718,11 @@ def test_status_panel_use_combo_emits_choice(app):
 def test_apply_use_persists_and_validates(app, cfg):
     from src.ui.widgets.settings_dialog import apply_use, save_values
 
-    settings, errors = apply_use("asr", "cyborg")
-    assert not errors and settings.use.asr == "cyborg"
-    assert _saved(cfg)["services"]["use"]["asr"] == "cyborg"
-    save_values({"services.allowed_services": ["asr:sktop"]})
-    settings, errors = apply_use("asr", "cyborg")
+    settings, errors = apply_use("asr", "node-a")
+    assert not errors and settings.use.asr == "node-a"
+    assert _saved(cfg)["services"]["use"]["asr"] == "node-a"
+    save_values({"services.allowed_services": ["asr:node-b"]})
+    settings, errors = apply_use("asr", "node-a")
     assert settings is None and "not an allowed service" in errors[0]
 
 
@@ -819,10 +819,10 @@ def _worker_tab(calls, state):
 
     eps = [
         Endpoint(
-            "llm", "cyborg", "http://127.0.0.1:8080", Credential("t-l"), local=True
+            "llm", "node-a", "http://127.0.0.1:8080", Credential("t-l"), local=True
         ),
         Endpoint(
-            "llm", "SKTOP-NOTE27-NIXOS", "http://100.87.250.83:8080", Credential("t-r")
+            "llm", "NODE-B", "http://192.0.2.2:8080", Credential("t-r")
         ),
     ]
     return LlmTab(
@@ -841,15 +841,15 @@ def test_llm_tab_worker_choice_and_its_model_files(app, cfg):
     tab = _worker_tab(calls, state)
     assert [tab.use.itemData(i) for i in range(tab.use.count())] == [
         None,
-        "cyborg",
-        "SKTOP-NOTE27-NIXOS",
+        "node-a",
+        "NODE-B",
     ]
     panel = tab.worker_model
     assert "черги Django" in panel.warning.text()  # shared warning
     assert not panel.load_model_button.isEnabled()  # nothing read yet
     tab.use.setCurrentIndex(2)
     panel.refresh()
-    assert ("models", "SKTOP-NOTE27-NIXOS", "t-r") in calls
+    assert ("models", "NODE-B", "t-r") in calls
     assert panel.local_model.currentData() == "Qwen3.5-4B.Q4_K_M.gguf"
     assert "2.7 GB" in panel.local_model.currentText()
     text = panel.model_state.text()
@@ -857,7 +857,7 @@ def test_llm_tab_worker_choice_and_its_model_files(app, cfg):
     assert "черга Django: на паузі" in text
     assert panel.load_model_button.isEnabled()
     assert panel.unload_model_button.isEnabled()
-    assert tab.values()["services.use.llm"] == "SKTOP-NOTE27-NIXOS"
+    assert tab.values()["services.use.llm"] == "NODE-B"
     assert not any(k == "services.llm.model" for k in tab.values())
     tab.use.setCurrentIndex(1)  # another worker: its state is unknown
     assert panel.local_model.count() == 0 and "невідомий" in panel.model_state.text()
@@ -872,7 +872,7 @@ def test_llm_tab_loads_local_and_hf_models_and_unloads(app, cfg):
     assert "не завантажена" in panel.model_state.text()
     assert not panel.unload_model_button.isEnabled()
     panel.load_model()
-    assert ("load", "cyborg", {"model_name": "Qwen3.5-4B.Q4_K_M.gguf"}) in calls
+    assert ("load", "node-a", {"model_name": "Qwen3.5-4B.Q4_K_M.gguf"}) in calls
     assert "завантажено: Qwen3.5-4B.Q4_K_M.gguf" in panel.status.text()
     panel.hf_repo.setText("IndexTeam/Index-Translate-2B-GGUF")
     panel.hf_file.setText("Index-Translate-2B.Q8_0.gguf")
@@ -966,7 +966,7 @@ def test_node_editor_controls_follow_schema(app):
     client = FakeServiceClient()
     panel = ServiceConfigPanel(
         "asr",
-        [_ep("cyborg", "http://127.0.0.1:8091", True)],
+        [_ep("node-a", "http://127.0.0.1:8091", True)],
         lambda e: client,
         Background(sync=True),
     )
@@ -996,7 +996,7 @@ def test_node_editor_without_schema_says_so(app):
     del client.config["schema"]
     panel = ServiceConfigPanel(
         "asr",
-        [_ep("cyborg", "http://127.0.0.1:8091", True)],
+        [_ep("node-a", "http://127.0.0.1:8091", True)],
         lambda e: client,
         Background(sync=True),
     )
@@ -1048,7 +1048,7 @@ def _asr_panel(client):
 
     tab = AsrTab(
         resolve_edge_settings({}, {}),
-        [_ep("cyborg", "http://127.0.0.1:8091", True)],
+        [_ep("node-a", "http://127.0.0.1:8091", True)],
         lambda e: client,
         Background(sync=True),
     )
@@ -1120,7 +1120,7 @@ def test_status_panel_per_instance_model_state_and_counters(app):
     panel.update_status(
         {
             "choices": {
-                "asr": [{"node": "cyborg", "url": "http://c:8091", "local": False}]
+                "asr": [{"node": "node-a", "url": "http://c:8091", "local": False}]
             },
             "health": {
                 "asr": [
@@ -1143,7 +1143,7 @@ def test_status_panel_per_instance_model_state_and_counters(app):
         }
     )
     asr = panel._details["asr"].text()
-    assert "cyborg: модель: <b>whisper-distil-large-v3.5</b>" in asr
+    assert "node-a: модель: <b>whisper-distil-large-v3.5</b>" in asr
     assert "помилка: CUDA out of memory" in asr
     assert "VRAM 1.6 ГБ" in asr and "відкинуто сервісом: hallucination 4" in asr
     assert "http://x:8091" in asr and "недоступний (timeout)" in asr
@@ -1285,7 +1285,7 @@ def _phonetic_tab(client, source_language):
 
     tab = PhoneticTab(
         resolve_edge_settings({"services": {"source_language": source_language}}, {}),
-        [_ep("cyborg", "http://127.0.0.1:8092", True, "phonetic")],
+        [_ep("node-a", "http://127.0.0.1:8092", True, "phonetic")],
         lambda e: client,
         Background(sync=True),
     )
