@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
@@ -72,6 +73,33 @@ class Segment:
     words: tuple[TimedWord, ...] = ()
 
 
+# faster-whisper puts an apostrophe or hyphen in front of the next word
+# («здоров» + «'я», «онлайн» + «-відео»); such a piece belongs to the word
+# before it (a lone dash «–» / «-» stays a word)
+_JOINS_PREVIOUS = re.compile(r"^['’ʼ\-]\w")
+
+
+def _words(raw) -> tuple[TimedWord, ...]:
+    words: list[TimedWord] = []
+    for w in raw or ():
+        text = w.word.strip()
+        if not text:
+            continue
+        if words and _JOINS_PREVIOUS.match(text):
+            prev = words[-1]
+            words[-1] = TimedWord(
+                prev.word + text,
+                prev.start,
+                float(w.end),
+                min(prev.prob, float(w.probability)),
+            )
+            continue
+        words.append(
+            TimedWord(text, float(w.start), float(w.end), float(w.probability))
+        )
+    return tuple(words)
+
+
 def _segment(s) -> Segment:
     return Segment(
         float(s.start),
@@ -80,13 +108,7 @@ def _segment(s) -> Segment:
         SegmentStats(
             float(s.no_speech_prob), float(s.avg_logprob), float(s.compression_ratio)
         ),
-        tuple(
-            TimedWord(
-                w.word.strip(), float(w.start), float(w.end), float(w.probability)
-            )
-            for w in (s.words or ())
-            if w.word.strip()
-        ),
+        _words(s.words),
     )
 
 

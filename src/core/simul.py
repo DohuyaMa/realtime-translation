@@ -36,6 +36,7 @@ Also used by transcribe mode: each unit is one recognized line.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Iterable, List, Optional, Sequence
 
@@ -51,6 +52,11 @@ SENTENCE_HOLD_S = 0.5
 SHORT_WORDS = 3
 SHORT_HOLD_S = 1.0
 _CLOSERS = "\"')]}»”’"
+# NEXT: the partial is cut where it repeats this many committed words (of
+# the last REPEAT_SCAN)
+REPEAT_WORDS = 3
+REPEAT_SCAN = 60
+_EDGE_PUNCT = re.compile(r"^\W+|\W+$")
 
 # Unit.reason values
 SENTENCE = "sentence"
@@ -58,6 +64,10 @@ CLAUSE = "clause"
 HARD = "hard"
 ENDPOINT = "endpoint"
 STOP = "stop"
+
+
+def _norm(word: str) -> str:
+    return _EDGE_PUNCT.sub("", word).lower()
 
 
 def ends_sentence(word: str) -> bool:
@@ -251,9 +261,29 @@ class SourceLedger:
     def after(self, index: int) -> str:
         """Committed words from ``index`` on plus the partial (NEXT)."""
         parts = [w.text for w in self.words[index:]]
-        if self.partial:
-            parts.append(self.partial)
+        partial = self._fresh_partial()
+        if partial:
+            parts.append(partial)
         return " ".join(parts)
+
+    def _fresh_partial(self) -> str:
+        """The partial up to where it repeats ``REPEAT_WORDS`` committed
+        words in a row: whisper's hypothesis looped back over speech already
+        committed (radio bench 2026-11-15, unit #40), and NEXT carrying it
+        twice got translated into the unit."""
+        words = self.partial.split()
+        if len(words) < REPEAT_WORDS:
+            return self.partial
+        recent = [_norm(w.text) for w in self.words[-REPEAT_SCAN:]]
+        seen = {
+            tuple(recent[i : i + REPEAT_WORDS])
+            for i in range(len(recent) - REPEAT_WORDS + 1)
+        }
+        normed = [_norm(w) for w in words]
+        for i in range(len(words) - REPEAT_WORDS + 1):
+            if tuple(normed[i : i + REPEAT_WORDS]) in seen:
+                return " ".join(words[:i])
+        return self.partial
 
     def tail(self) -> str:
         """Not yet in a unit: committed words after the cursor + partial

@@ -213,3 +213,33 @@ def test_close_unloads_ctranslate2_model(tmp_path):
     engine.close()
     engine.close()
     assert unloaded == [True] and engine._model is None
+
+
+def _w(word, start, end, prob=0.9):
+    return types.SimpleNamespace(word=word, start=start, end=end, probability=prob)
+
+
+def test_apostrophe_and_hyphen_pieces_join_the_word_before():
+    """FLEURS bench 2026-11-15: whisper splits «здоров'я» into «здоров» +
+    «'я» (and «онлайн -відео»), the unit cut fell between them and the
+    LLM got «...охорони здоров» / «'я для лікування...»."""
+    seg = FakeSeg(0.0, 3.0, " охорони здоров'я, онлайн-відео – це")
+    seg.words = [
+        _w(" охорони", 0.0, 0.5),
+        _w(" здоров", 0.5, 0.9, 0.8),
+        _w("'я,", 0.9, 1.1, 0.6),
+        _w(" онлайн", 1.1, 1.5),
+        _w(" -відео", 1.5, 2.0),
+        _w(" –", 2.0, 2.1),
+        _w(" це", 2.1, 2.4),
+    ]
+    words = we._segment(seg).words
+    assert [w.word for w in words] == [
+        "охорони",
+        "здоров'я,",
+        "онлайн-відео",
+        "–",
+        "це",
+    ]
+    joined = words[1]
+    assert (joined.start, joined.end, joined.prob) == (0.5, 1.1, 0.6)

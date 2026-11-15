@@ -257,3 +257,25 @@ def test_short_piece_without_a_clock_is_cut_at_once():
     led = SourceLedger()
     led.commit(ws("інформація про"), eos=True)
     assert led.next_unit().text == "інформація про"
+
+
+def test_next_drops_a_partial_that_repeats_committed_words():
+    """Radio bench 2026-11-15 unit #40: whisper's uncommitted hypothesis
+    looped back over words already committed, NEXT carried them twice and
+    the LLM translated it into the unit's output."""
+    led = SourceLedger()
+    led.commit(ws("І знову ж таки за рахунок звертньої відуку вона розуміє, що ага,"))
+    led.commit(ws("тут була в мене помилка, я зроблю інакше. Тобто це є", 5.0))
+    unit = led.next_unit()
+    assert unit.text.endswith("що ага,")
+    led.partial = (
+        "відуку вона розуміє, що ага, тут була в мене помилка, я зроблю інакше."
+        " Тобто це є..."
+    )
+    assert (
+        led.after(unit.end_index)
+        == "тут була в мене помилка, я зроблю інакше. Тобто це є"
+    )
+    # a partial of new words is kept
+    led.partial = "насправді інший підхід"
+    assert led.after(unit.end_index).endswith("Тобто це є насправді інший підхід")

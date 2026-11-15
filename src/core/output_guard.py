@@ -69,6 +69,11 @@ NEXT_RATIO = 2.0
 NEXT_SLACK = 4
 NEXT_COPY_WORDS = 3
 _LABELS = re.compile(r"\b(TEXT|SOUND)\s*:|\bNEXT\b")
+# the NEXT label in any case ("Next: Go.", radio bench 2026-11-15 unit #6);
+# "next" as a plain word has no colon / bracket after it
+_NEXT_LABEL = re.compile(r"\bnext\s*[:(]", re.IGNORECASE)
+_TRAILS_OFF = re.compile(r"(?:\.\.|…)[\"')\]»”’]*\s*$")
+REPEAT_MIN_WORDS = 3
 # talk about the request (case-insensitive) or the prompt's labels named as
 # words (upper case, as the prompt writes them)
 _META = re.compile(
@@ -224,7 +229,7 @@ def reject_reason(
         return "too_long"
     if _FOREIGN_SCRIPT.search(output):
         return "foreign_script"
-    if _LABELS.search(output):
+    if _LABELS.search(output) or (next_text.strip() and _NEXT_LABEL.search(output)):
         return "next_leak"
     if _META.search(output) or _META_LABELS.search(output):
         return "meta"
@@ -238,3 +243,35 @@ def reject_reason(
     if complete and word_count(output) < min_output_words(source_text):
         return "too_short"
     return None
+
+
+def next_tail(source_text: str, sentence: str, next_text: str) -> bool:
+    """``sentence``, the last of a reply, trails off ("So it is...") while
+    the source does not: the model translated the start of NEXT (radio
+    bench 2026-11-15 units #40/#41, NEXT «Тобто це є...»). Only the last
+    sentence can tell - an ellipsis inside a reply is speech
+    ("how to... secure it?")."""
+    return (
+        bool(next_text.strip())
+        and bool(_TRAILS_OFF.search(sentence))
+        and not _TRAILS_OFF.search(source_text)
+    )
+
+
+def _words(text: str) -> list:
+    return _WORD.findall(text.lower())
+
+
+def repeats(sentence: str, previous: str, head: bool = False) -> bool:
+    """``sentence`` (``REPEAT_MIN_WORDS``+ words; ``head``: only its first
+    ``REPEAT_MIN_WORDS``) is word for word in ``previous``. The edge skips
+    a sentence the previous unit already said when the unit's source was in
+    that unit's NEXT: the previous unit translated it from there (radio
+    bench 2026-11-15 units #40/#41) - a phrase said twice is still spoken
+    twice."""
+    words = _words(sentence)
+    if len(words) < REPEAT_MIN_WORDS:
+        return False
+    if head:
+        words = words[:REPEAT_MIN_WORDS]
+    return " " + " ".join(words) + " " in " " + " ".join(_words(previous)) + " "

@@ -3,6 +3,8 @@
 import pytest
 
 from src.core.output_guard import (
+    next_tail,
+    repeats,
     EN_DICT_ENV,
     english_words,
     min_output_words,
@@ -96,6 +98,50 @@ def test_next_leakage_is_rejected():
     # NEXT words copied (Latin source)
     out = "Don't waste time karty stałego klienta"
     assert reject_reason("Nie trać czasu.", out, "karty stałego klienta") == "next_leak"
+
+
+def test_next_label_echoed_in_any_case_is_rejected():
+    """Radio bench 2026-11-15 unit #6: NEXT «Піти.» came back as "Next: Go."."""
+    text = "Але знов таки, щоб робити тампонування, треба що?"
+    leaked = "But again, to apply a tourniquet you need something? Next: Go."
+    assert reject_reason(text, leaked, "Піти.") == "next_leak"
+    assert reject_reason(text, "But again, what does packing need?", "Піти.") is None
+    # "next" as a plain word is not a label
+    assert reject_reason("Далі.", "Next one.", "Піти.") is None
+
+
+@pytest.mark.parametrize(
+    "text, sentence, next_text, tail",
+    [
+        # radio bench 2026-11-15 unit #41: NEXT «Тобто це є...»
+        (
+            "тут була в мене помилка, я зроблю інакше.",
+            "So it is...",
+            "Тобто це є...",
+            True,
+        ),
+        # the source trails off itself
+        ("Відти записувати сесію і скажи...", "and say...", "Ну от.", False),
+        # without NEXT nothing can leak
+        ("Тобто це є інший підхід.", "So it is a...", "", False),
+        ("Як його взяти?", "How to hold it?", "Ну.", False),
+    ],
+)
+def test_next_tail(text, sentence, next_text, tail):
+    assert next_tail(text, sentence, next_text) is tail
+
+
+def test_repeats_previous_output():
+    """Radio bench 2026-11-15 units #40/#41: #40 already said #41's
+    sentence; #41 must not say it again."""
+    prev = (
+        "So it's because of the feedback loop that she understands, yeah."
+        " There was a mistake on my part; I'll do something different."
+    )
+    assert repeats("There was a mistake on my part; I'll do something different.", prev)
+    assert not repeats("So it's actually a different approach.", prev)
+    assert not repeats("Yeah.", "Yeah. Okay.")  # too short to tell
+    assert not repeats("There was a mistake.", "")
 
 
 # the 39 live translations of session 20261101-154159 (owner's voice, IT

@@ -111,7 +111,13 @@ from .core.crosscheck import (
     gate_reason,
     similarity,
 )
-from .core.output_guard import min_output_words, reject_reason, word_count
+from .core.output_guard import (
+    min_output_words,
+    next_tail,
+    reject_reason,
+    repeats,
+    word_count,
+)
 from .core.prompt import merge_terms, render_asr_prompt
 from .core.runtime import KINDS, OFF, EdgeSettings, LlmSettings
 from .core.session_record import SessionRecorder
@@ -157,6 +163,8 @@ LATENCY_KEEP = 500
 MODE_SOUND = "sound"  # condition F: SOUND primary + TEXT
 MODE_WHISPER = "whisper-only"
 MODE_RETRY = "retry"  # rejected (sound) / too short (any) -> whisper-only once
+# the retry rejected too: one last whisper-only try without context and NEXT
+MODE_BARE = "bare"
 # _phonetic_state modes besides on/off/unavailable: no model of the language
 NO_LANGUAGE = "no_language"
 # «фонетика недоступна для <мови>»
@@ -483,6 +491,11 @@ class TranslationSystem:
         self._rejected_after_tts = 0  # sound reply rejected after TTS got some
         self._retry_incomplete = 0  # too_short reply re-translated (any mode)
         self._spoken_incomplete = 0  # retry failed too: longer reply spoken
+        self._retry_bare = 0  # retry rejected too: last try, no context/NEXT
+        self._next_tail_dropped = 0  # trailing sentence from NEXT not spoken
+        self._duplicates_skipped = 0  # sentence the previous unit already said
+        self._last_output = ""  # the previous accepted translation
+        self._last_next = ""  # and the NEXT it was given
         # pipeline-start warm-up: kind -> {url, ms, error, loaded}; kinds
         # still warming; time.monotonic() of start()
         self._warmup: Dict[str, Dict[str, Any]] = {}
@@ -1680,6 +1693,11 @@ class TranslationSystem:
                     output, reason = self._speak_incomplete(
                         unit, first, output, reason, held
                     )
+                if reason and reason != "too_short" and unit.pieces == 0:
+                    done = self._bare_try(unit, t0, output, reason)
+                    if done is None:
+                        return
+                    output, reason, held = done
             else:
                 self._rejected_after_tts += 1
         if reason:
@@ -1688,6 +1706,7 @@ class TranslationSystem:
             return
         unit.llm_ms = _ms(self._clock() - t0)
         self._log_unit(unit, output, None)
+        self._last_output, self._last_next = output, unit.next_text
         if unit.sound is None:
             self._translation_context.append((unit.text, output))
         else:
@@ -1701,6 +1720,22 @@ class TranslationSystem:
                 "translated_text": output,
             }
         )
+
+    def _bare_try(
+        self, unit: _Unit, t0: float, output: str, reason: str
+    ) -> Optional[tuple]:
+        """The whisper-only retry was rejected too (radio bench 2026-11-15
+        unit #16: both replies "Here is the translation of TEXT,"): one last
+        try without the context pairs and NEXT, so the phrase is not lost."""
+        self._retry_bare += 1
+        self._log_unit(unit, output, reason)
+        logger.warning(
+            "unit #{}: retry rejected too ({}) - last try without context and NEXT",
+            unit.seq,
+            reason,
+        )
+        unit.mode, unit.next_text = MODE_BARE, ""
+        return self._llm_pass(unit, t0)
 
     def _speak_incomplete(
         self,
@@ -1754,7 +1789,7 @@ class TranslationSystem:
         stream = self._llm.translate_stream(
             unit.text,
             unit.src,
-            context=list(self._translation_context),
+            context=[] if unit.mode == MODE_BARE else list(self._translation_context),
             sound=unit.sound,
             next_text=unit.next_text,
             insist_complete=insist_complete,
@@ -1777,9 +1812,13 @@ class TranslationSystem:
                 item = _Sentence(unit, sentence, now)
                 held.append(item)
                 if not buffer_all and word_count(" ".join(sentences)) >= floor:
+                    # a sentence that trails off waits: the last one may be
+                    # the start of NEXT (``next_tail``)
+                    tail = held[-1] if self._tails(unit, held[-1]) else None
                     for waiting in held:
-                        self._queue_sentence(waiting)
-                    held.clear()
+                        if waiting is not tail:
+                            self._queue_sentence(waiting)
+                    held[:] = [tail] if tail else []
         except ServiceError as e:
             self._llm_errors += 1
             self._service_error(e)
@@ -1795,6 +1834,10 @@ class TranslationSystem:
             if close:  # release the HTTP stream when we stopped early
                 close()
             self._llm_time += self._clock() - started
+        if not reason and held and self._tails(unit, held[-1]):
+            held.pop()
+            sentences.pop()
+            self._next_tail_dropped += 1
         output = " ".join(sentences)
         if not reason:
             reason = reject_reason(
@@ -1811,7 +1854,20 @@ class TranslationSystem:
             held = []
         return output, reason, held
 
+    def _tails(self, unit: _Unit, item: _Sentence) -> bool:
+        return next_tail(unit.text, item.text, unit.next_text)
+
     def _queue_sentence(self, item: _Sentence) -> None:
+        if repeats(item.text, self._last_output) and repeats(
+            item.unit.text, self._last_next, head=True
+        ):
+            self._duplicates_skipped += 1
+            logger.info(
+                "unit #{}: {!r} - the previous unit already said it",
+                item.unit.seq,
+                item.text,
+            )
+            return
         item.unit.pieces += 1
         self._put(self._tts_q, item, "tts")
 
@@ -1909,6 +1965,9 @@ class TranslationSystem:
             "rejected_after_tts": self._rejected_after_tts,
             "retry_incomplete": self._retry_incomplete,
             "spoken_incomplete": self._spoken_incomplete,
+            "retry_bare": self._retry_bare,
+            "next_tail_dropped": self._next_tail_dropped,
+            "duplicates_skipped": self._duplicates_skipped,
             "session": self._session_snapshot(),
             "timing": dict(self._timing),
             "latency": {

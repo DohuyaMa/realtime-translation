@@ -75,6 +75,7 @@ class SoundLlm(SlowLlm):
         self.sounds = []
         self.nexts = []
         self.insists = []
+        self.contexts = []
         self.replies = list(replies)
 
     def translate_stream(
@@ -90,6 +91,7 @@ class SoundLlm(SlowLlm):
         self.sounds.append(None if sound is None else sound.sound_text)
         self.nexts.append(next_text)
         self.insists.append(insist_complete)
+        self.contexts.append(list(context))
         reply = self.replies.pop(0) if self.replies else f"EN{len(self.calls)}."
         yield from reply.split("|")
 
@@ -483,9 +485,7 @@ def test_another_phrase_is_dropped_as_disagree():
 
 def test_sparse_sound_passes_and_is_counted():
     ts, streams, llm, _ = system(phonetic=["сер"])
-    stats = run(
-        ts, streams, ["Сіду до infrastruktурної вирішення."], lambda: llm.calls
-    )
+    stats = run(ts, streams, ["Сіду до infrastruktурної вирішення."], lambda: llm.calls)
     assert stats["gate_sparse_sound"] == 1 and stats["gate_dropped"] == 0
 
 
@@ -611,6 +611,98 @@ def test_meta_reply_is_retried_whisper_only_once():
         e.get("status") == "translation_retry" and e["reason"] == "meta" for e in events
     )
     assert ts._translation_context[-1] == ("Привіт.", "Hi there.")
+
+
+def test_retry_rejected_again_gets_a_last_bare_try():
+    """Radio bench 2026-11-15 unit #16: the sound reply and the whisper-only
+    retry were both meta ("Here is the translation of TEXT,") and the
+    phrase was lost. A last try goes without context and NEXT."""
+    llm = SoundLlm(
+        replies=[
+            "One.",
+            "Here is the translation of your speech:",
+            "Here is the translation of TEXT,",
+            "Hi there.",
+        ]
+    )
+    ts, streams, llm, events = system(llm=llm, phonetic=["раз", "привіт"])
+    stats = run(
+        ts,
+        streams,
+        ["Раз.", "Привіт."],
+        lambda: len(ts._pools.tts.client.calls) == 2,
+    )
+    tts = ts._pools.tts.client
+    assert llm.sounds == ["раз", "привіт", None, None]
+    assert llm.contexts[2] and llm.contexts[3] == []
+    assert llm.nexts[3] == ""
+    assert stats["retry_whisper_only"] == 1 and stats["retry_bare"] == 1
+    assert stats["llm_rejected"] == 0
+    assert tts.calls == ["One.", "Hi there."]
+    assert ts._translation_context[-1] == ("Привіт.", "Hi there.")
+
+
+def test_bare_try_rejected_too_is_rejected():
+    llm = SoundLlm(replies=["Please provide the text."] * 3)
+    ts, streams, llm, _ = system(llm=llm, phonetic=["привіт"])
+    stats = run(ts, streams, ["Привіт."], lambda: ts.get_stats()["llm_rejected"])
+    assert len(llm.calls) == 3
+    assert stats["retry_bare"] == 1 and stats["llm_rejected"] == 1
+    assert ts._pools.tts.client.calls == []
+
+
+MISTAKE = "There was a mistake on my part; I'll do something different."
+
+
+def test_trailing_sentence_from_next_is_dropped_not_spoken():
+    """Radio bench 2026-11-15 unit #41: NEXT «Тобто це є» came back as a
+    trailing "So it is..." - dropped, the translation itself is spoken."""
+    llm = SoundLlm(replies=[MISTAKE + "|So it is...", "That is."])
+    ts, streams, llm, _ = system(llm=llm, phonetic=None)
+    stats = run(
+        ts,
+        streams,
+        ["Тут була в мене помилка, я зроблю інакше. Тобто це є"],
+        lambda: len(ts._pools.tts.client.calls) == 2,
+    )
+    tts = ts._pools.tts.client
+    assert llm.nexts[0] == "Тобто це є"
+    assert tts.calls == [MISTAKE, "That is."]
+    assert stats["next_tail_dropped"] == 1 and stats["llm_rejected"] == 0
+    assert ts._translation_context[0][1] == MISTAKE
+
+
+def test_ellipsis_inside_the_reply_is_spoken():
+    llm = SoundLlm(replies=["How to hold it, how to...|secure it?"])
+    ts, streams, llm, _ = system(llm=llm, phonetic=None)
+    stats = run(
+        ts,
+        streams,
+        ["Як його взяти в руки правильно, як його, зафіксувати?"],
+        lambda: len(ts._pools.tts.client.calls) == 2,
+    )
+    tts = ts._pools.tts.client
+    assert tts.calls == ["How to hold it, how to...", "secure it?"]
+    assert stats["next_tail_dropped"] == 0
+
+
+def test_sentence_the_previous_unit_already_said_is_not_spoken_again():
+    """Radio bench 2026-11-15 units #40/#41: #40 translated NEXT too, #41
+    said the same sentence again."""
+    llm = SoundLlm(replies=["She understands, yeah. " + MISTAKE, MISTAKE])
+    ts, streams, llm, _ = system(llm=llm, phonetic=None)
+    stats = run(
+        ts,
+        streams,
+        [
+            "І за рахунок зворотного відгуку вона розуміє, що ага."
+            " Тут була в мене помилка, я зроблю інакше."
+        ],
+        lambda: ts.get_stats()["duplicates_skipped"] == 1,
+    )
+    assert llm.nexts[0] == "Тут була в мене помилка, я зроблю інакше."
+    assert ts._pools.tts.client.calls == ["She understands, yeah. " + MISTAKE]
+    assert stats["duplicates_skipped"] == 1
 
 
 def test_rejected_after_tts_got_sentences_is_not_retried():
