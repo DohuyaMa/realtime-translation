@@ -1,9 +1,9 @@
 """Refactored main window for the real-time translation application using controller pattern."""
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QComboBox, QPushButton, QLabel, QProgressBar,
     QCheckBox, QGroupBox, QSystemTrayIcon, QMenu,
-    QFrame, QSplitter, QApplication
+    QFrame, QSplitter, QApplication, QScrollArea
 )
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QAction
@@ -121,38 +121,14 @@ class MainWindow(QMainWindow):
         upper_widget = QWidget()
         upper_layout = QVBoxLayout(upper_widget)
         
-        # Language selection
-        lang_group = QGroupBox("Language Settings")
-        lang_layout = QVBoxLayout()
-        
-        # Source language
-        source_layout = QHBoxLayout()
-        source_layout.addWidget(QLabel("Source Language:"))
-        self.source_lang_combo = QComboBox()
-        self.source_lang_combo.addItems(
-            ["Auto", "Ukrainian (uk)", "Polish (pl)", "Russian (ru)", "English (en)"]
-        )
-        self.source_lang_combo.currentTextChanged.connect(self.on_language_changed)
-        source_layout.addWidget(self.source_lang_combo)
-        lang_layout.addLayout(source_layout)
-        
-        # Target language (fixed to English)
-        target_layout = QHBoxLayout()
-        target_layout.addWidget(QLabel("Target Language:"))
-        target_label = QLabel("English (en)")
-        target_layout.addWidget(target_label)
-        lang_layout.addLayout(target_layout)
-        
-        lang_group.setLayout(lang_layout)
-        upper_layout.addWidget(lang_group)
-        
-        # Audio devices
-        audio_group = QGroupBox("Audio Devices")
-        audio_layout = QVBoxLayout()
-        
-        # Input device
-        input_layout = QHBoxLayout()
-        input_layout.addWidget(QLabel("Input Device:"))
+        # Audio: devices and the input level in one block (languages live
+        # only in Settings)
+        audio_group = QGroupBox("Audio")
+        audio_layout = QGridLayout()
+        audio_layout.setColumnStretch(1, 1)
+
+        # Input device + its live level on the same row
+        audio_layout.addWidget(QLabel("Input Device:"), 0, 0)
         self.input_device_combo = QComboBox()
         self.input_device_combo.setToolTip(
             "Звідки застосунок записує мову; системний мікрофон інших"
@@ -161,13 +137,18 @@ class MainWindow(QMainWindow):
         self.input_device_combo.currentIndexChanged.connect(
             self.on_input_device_changed
         )
-        input_layout.addWidget(self.input_device_combo)
-        audio_layout.addLayout(input_layout)
-        
+        audio_layout.addWidget(self.input_device_combo, 0, 1)
+        self.input_level = QProgressBar()
+        self.input_level.setMinimum(0)
+        self.input_level.setMaximum(100)
+        self.input_level.setTextVisible(False)
+        self.input_level.setFixedWidth(140)
+        self.input_level.setToolTip("Рівень вхідного звуку")
+        audio_layout.addWidget(self.input_level, 0, 2)
+
         # Output device: where the translation is played (the app's own
         # stream only - the system default sink is not touched)
-        output_layout = QHBoxLayout()
-        output_layout.addWidget(QLabel("Output Device:"))
+        audio_layout.addWidget(QLabel("Output Device:"), 1, 0)
         self.output_device_combo = QComboBox()
         self.output_device_combo.setToolTip(
             f"Куди звучить переклад. «{VIRTUAL_OUTPUT_SINK}» → інші застосунки"
@@ -176,52 +157,24 @@ class MainWindow(QMainWindow):
         self.output_device_combo.currentIndexChanged.connect(
             self.on_output_device_changed
         )
-        output_layout.addWidget(self.output_device_combo)
-        audio_layout.addLayout(output_layout)
+        audio_layout.addWidget(self.output_device_combo, 1, 1, 1, 2)
 
         # Monitor: the translation also in the user's headphones, in sync
-        monitor_layout = QHBoxLayout()
         self.monitor_check = QCheckBox(MONITOR_TEXT)
         self.monitor_check.setToolTip(
             "Переклад звучить і в «Output Device», і в цьому пристрої одночасно"
         )
         self.monitor_check.toggled.connect(self.on_monitor_changed)
-        monitor_layout.addWidget(self.monitor_check)
+        audio_layout.addWidget(self.monitor_check, 2, 0)
         self.monitor_device_combo = QComboBox()
         self.monitor_device_combo.currentIndexChanged.connect(
             lambda _i: self.on_monitor_changed()
         )
-        monitor_layout.addWidget(self.monitor_device_combo, 1)
-        audio_layout.addLayout(monitor_layout)
-        
+        audio_layout.addWidget(self.monitor_device_combo, 2, 1, 1, 2)
+
         audio_group.setLayout(audio_layout)
         upper_layout.addWidget(audio_group)
-        
-        # Audio levels
-        levels_group = QGroupBox("Audio Levels")
-        levels_layout = QVBoxLayout()
-        
-        # Input level
-        input_level_layout = QHBoxLayout()
-        input_level_layout.addWidget(QLabel("Input:"))
-        self.input_level = QProgressBar()
-        self.input_level.setMinimum(0)
-        self.input_level.setMaximum(100)
-        input_level_layout.addWidget(self.input_level)
-        levels_layout.addLayout(input_level_layout)
-        
-        # Output level
-        output_level_layout = QHBoxLayout()
-        output_level_layout.addWidget(QLabel("Output:"))
-        self.output_level = QProgressBar()
-        self.output_level.setMinimum(0)
-        self.output_level.setMaximum(100)
-        output_level_layout.addWidget(self.output_level)
-        levels_layout.addLayout(output_level_layout)
-        
-        levels_group.setLayout(levels_layout)
-        upper_layout.addWidget(levels_group)
-        
+
         # Service status panel
         upper_layout.addWidget(self.service_status_panel)
         # Kill switch: stop everything and free the memory / start again
@@ -232,7 +185,6 @@ class MainWindow(QMainWindow):
         self.power_label = QLabel()
         self.power_label.setWordWrap(True)
         power_layout.addWidget(self.power_label, 1)
-        upper_layout.addLayout(power_layout)
         # Status and controls
         status_layout = QHBoxLayout()
         
@@ -266,10 +218,16 @@ class MainWindow(QMainWindow):
         self._restore_record_check()
         status_layout.addWidget(self.record_check)
         
-        upper_layout.addLayout(status_layout)
         
         # Add upper widget to splitter
-        main_splitter.addWidget(upper_widget)
+        # Scroll instead of squeezing: the splitter may give the controls less
+        # than their natural height, then they scroll rather than overlap
+        upper_scroll = QScrollArea()
+        upper_scroll.setWidgetResizable(True)
+        upper_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        upper_scroll.setWidget(upper_widget)
+        main_splitter.addWidget(upper_scroll)
+        main_splitter.setCollapsible(0, False)
         
         # Lower part: status logger
         main_splitter.addWidget(self.status_logger)
@@ -277,6 +235,10 @@ class MainWindow(QMainWindow):
         # Set initial sizes (give more space to controls, less to logger)
         main_splitter.setSizes([500, 200])
         
+        # Start/Settings and the kill switch stay visible above the
+        # scrollable controls
+        main_layout.addLayout(status_layout)
+        main_layout.addLayout(power_layout)
         main_layout.addWidget(main_splitter)
         
         # Set up update timer (reduced frequency as per context recommendations)
@@ -556,20 +518,6 @@ class MainWindow(QMainWindow):
         self.setWindowFlags(flags)
         self.show()
         
-    def on_language_changed(self, text):
-        """Handle language selection change."""
-        if not self.ui_controller:
-            return
-            
-        # Extract language code from combo box text
-        lang_code = text.split('(')[-1].strip(')')
-        if lang_code.lower() == 'auto':
-            lang_code = 'auto'
-            
-        self._run_async(
-            lambda: self.ui_controller.set_languages(lang_code), lambda _r: None
-        )
-    
     def on_input_device_changed(self, index):
         """Capture straight from the chosen source; the system default
         microphone is never changed."""
@@ -691,9 +639,6 @@ class MainWindow(QMainWindow):
         def done(ok):
             if ok is True:
                 self.status_manager.log_info("Settings applied successfully")
-                self._update_language_combo(
-                    self.source_lang_combo, settings.source_language
-                )
             else:
                 err = self.ui_controller.last_error() or "unknown error"
                 self.status_manager.log_error(f"Settings rejected: {err}")
@@ -719,23 +664,6 @@ class MainWindow(QMainWindow):
         """Handle settings changes from the settings dialog - legacy method."""
         # This is now an alias to the new method
         self.on_general_settings_changed(settings)
-        
-    def _update_language_combo(self, combo, lang_code):
-        """Update a language combo box to show the correct language."""
-        lang_display_map = {
-            'auto': 'Auto',
-            'uk': 'Ukrainian (uk)',
-            'pl': 'Polish (pl)',
-            'en': 'English (en)',
-            'ru': 'Russian (ru)',
-            'de': 'German (de)',
-            'fr': 'French (fr)',
-            'es': 'Spanish (es)'
-        }
-        display_text = lang_display_map.get(lang_code, 'Auto')
-        index = combo.findText(display_text)
-        if index >= 0:
-            combo.setCurrentIndex(index)
         
     def handle_status_update(self, message: str):
         """Status updates may come from worker threads; marshal to the GUI."""
