@@ -307,6 +307,24 @@ def split_words(text: str, limit: int) -> list[str]:
     return chunks
 
 
+_SENTENCE_MARKS = ".!?…"
+_CLOSERS = "\"»”')]"
+
+
+def context_answer(source: str, translation: str) -> str:
+    """``translation`` as the model sees it among its earlier answers: with
+    the final mark of ``source`` when the source sentence ended with one and
+    the translation lost it. Bench 2026-12-08: one context answer without a
+    mark (a cut-off clause) made the model drop the mark from the next 11
+    complete sentences (0/18 with such a context, 15/18 restored)."""
+    src, tr = source.rstrip(), translation.rstrip()
+    if not src or not tr or src[-1] not in _SENTENCE_MARKS:
+        return translation
+    if tr[-1] in _SENTENCE_MARKS or tr[-1] in _CLOSERS:
+        return translation
+    return tr + src[-1]
+
+
 def build_messages(
     system_prompt: str,
     user_template: str,
@@ -351,7 +369,7 @@ def build_messages(
         messages.append(
             {"role": "user", "content": render(user_template, values(src, snd))}
         )
-        messages.append({"role": "assistant", "content": tr})
+        messages.append({"role": "assistant", "content": context_answer(src, tr)})
     content = render(user_template, values(chunk, sound or ""))
     if next_text.strip():
         content += "\n" + NEXT_LABEL + next_text.strip()

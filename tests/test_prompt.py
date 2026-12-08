@@ -2,6 +2,7 @@ import pytest
 
 from src.core.prompt import (
     DEFAULT_SYSTEM_PROMPT,
+    DEFAULT_USER_TEMPLATE,
     build_messages,
     is_legacy,
     split_words,
@@ -279,3 +280,29 @@ def test_prompts_forbid_latin_source_words_even_after_bad_context():
     for p in (DEFAULT_SYSTEM_PROMPT, DEFAULT_SOUND_SYSTEM_PROMPT):
         assert "even where your previous replies did" in p
     assert "if SOUND is unclear, translate TEXT" in DEFAULT_SOUND_SYSTEM_PROMPT
+
+
+def test_context_translation_gets_the_full_stop_its_source_has():
+    """Bench 2026-12-08: one context translation without a final mark (its
+    source was a cut-off clause) made the model drop the mark from the next
+    11 translations of complete sentences (0/18 with such a context, 15/18
+    with the marks restored). The spoken translation is not changed - only
+    what the model sees as its own earlier answers."""
+    ctx = (
+        ("вати сесію для аналізу і скажи", ", record a session and tell"),
+        ("15-20 раз словами як сьогодні.", "Twenty times with IT words like today"),
+        ("Чує саме тебе?", "Does it hear you"),
+        ("Добре!", "Good!"),
+        ("Скажи «так».", 'Say "yes"'),
+    )
+    msgs = build_messages(
+        DEFAULT_SYSTEM_PROMPT, DEFAULT_USER_TEMPLATE, "Далі.", "uk", ctx
+    )
+    answers = [m["content"] for m in msgs if m["role"] == "assistant"]
+    assert answers == [
+        ", record a session and tell",  # source cut off: left as is
+        "Twenty times with IT words like today.",
+        "Does it hear you?",  # the source's own mark
+        "Good!",  # already ends with a mark
+        'Say "yes"',  # ends with a closing quote: left as is
+    ]
