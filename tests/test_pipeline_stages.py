@@ -519,3 +519,17 @@ def test_cyrillic_in_translation_is_rejected_as_foreign_script():
     rejected = [e for e in events if e.get("status") == "translation_rejected"]
     assert rejected[0]["reason"] == "foreign_script"
     assert stats["llm_rejected"] == 1
+
+
+def test_playing_level_follows_the_audio_now_playing():
+    import numpy as np
+
+    from src.translation_system import playing_level
+
+    sr = 1000
+    audio = np.concatenate([np.zeros(500, np.float32), np.full(500, 0.1, np.float32)])
+    assert playing_level(audio, sr, 0.1) == 0.0  # silent first half
+    assert playing_level(audio, sr, 0.7) == pytest.approx(0.5)  # rms 0.1 * 5
+    assert playing_level(audio, sr, 1.5) == 0.0  # finished
+    assert playing_level(audio, sr, -0.1) == 0.0
+    assert playing_level(np.full(10, 1.0, np.float32), sr, 0.0) == 1.0  # capped

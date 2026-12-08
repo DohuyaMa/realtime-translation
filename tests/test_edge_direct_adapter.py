@@ -30,6 +30,7 @@ class FakeTS:
         self.llm = object()
         self.llm_target = None
         self._audio_level_input = 0.25
+        self.output_level = 0.0
         FakeTS.instances.append(self)
 
     def start(self):

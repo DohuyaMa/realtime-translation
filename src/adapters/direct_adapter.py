@@ -350,7 +350,8 @@ class DirectAdapter:
         return True
 
     def get_audio_levels(self) -> Dict[str, float]:
-        return {"input": self.translation_system._audio_level_input, "output": 0.0}
+        system = self.translation_system
+        return {"input": system._audio_level_input, "output": system.output_level}
 
     def toggle_translation(self, enabled: bool) -> bool:
         mode = "auto" if enabled else "transcribe"

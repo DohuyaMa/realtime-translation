@@ -77,7 +77,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from loguru import logger
@@ -405,6 +405,21 @@ def play_to_sinks(
         raise RuntimeError("; ".join(errors))
 
 
+LEVEL_WINDOW_S = 0.1  # output level: RMS of the 100 ms now playing
+
+
+def playing_level(audio: np.ndarray, sample_rate: int, elapsed: float) -> float:
+    """Level (0..1, same scale as the input level) of the part of ``audio``
+    that is playing ``elapsed`` seconds after it started; 0 outside it."""
+    if not sample_rate or elapsed < 0:
+        return 0.0
+    start = int(elapsed * sample_rate)
+    if start >= len(audio):
+        return 0.0
+    window = audio[start : start + max(1, int(LEVEL_WINDOW_S * sample_rate))]
+    return min(rms(window) * 5.0, 1.0)
+
+
 class TranslationSystem:
     def __init__(
         self,
@@ -532,6 +547,8 @@ class TranslationSystem:
         self._pending_recognized: List[Dict[str, Optional[str]]] = []
         self._pending_translated: List[str] = []
         self._audio_level_input = 0.0
+        # (audio, sample rate, monotonic start) of the piece now playing
+        self._now_playing: Optional[Tuple[np.ndarray, int, float]] = None
         self._units_processed = 0
         self._pipeline_errors = 0
         self._llm_requests = 0
@@ -1606,11 +1623,14 @@ class TranslationSystem:
             label = f"unit #{unit.seq} piece {unit.played_pieces}"
         logger.info("playback: {} ({:.2f} s audio)", label, duration)
         t0 = time.monotonic()
+        self._now_playing = (audio, sr, t0)
         try:
             self._playback_sink(audio, sr)
         except Exception as e:
             logger.exception("playback error: {}", e)
             return
+        finally:
+            self._now_playing = None
         took = time.monotonic() - t0
         if took < duration - PLAYBACK_SHORT_S:
             self._playback_short += 1
@@ -1620,6 +1640,15 @@ class TranslationSystem:
                 took,
                 duration,
             )
+
+    @property
+    def output_level(self) -> float:
+        """Level of the translation now playing (0 when nothing plays)."""
+        playing = self._now_playing
+        if playing is None:
+            return 0.0
+        audio, sr, t0 = playing
+        return playing_level(audio, sr, time.monotonic() - t0)
 
     def _record_timing(self, unit: _Unit) -> None:
         t = {

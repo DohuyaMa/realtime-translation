@@ -1471,9 +1471,12 @@ def test_main_window_input_level_follows_mic_while_translating(app):
     win.is_translating = True
     win._refresh_input_level()
     assert win.input_level.value() == 42
+    ctl.get_audio_levels.return_value = {"input": 0.1, "output": 0.73}
+    win._refresh_input_level()
+    assert win.output_level.value() == 73
     win.is_translating = False
     win._refresh_input_level()
-    assert win.input_level.value() == 0
+    assert win.input_level.value() == 0 and win.output_level.value() == 0
 
 
 def test_status_logger_system_log_folds(app):
