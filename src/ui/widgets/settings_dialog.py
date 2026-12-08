@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -283,6 +284,17 @@ def service_client_factory(kind: str, settings: EdgeSettings):
     return getattr(client_factories(settings), kind)
 
 
+DIALOG_SIZE = (900, 760)
+
+
+def _scrolled(page: QWidget) -> QScrollArea:
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QScrollArea.Shape.NoFrame)
+    area.setWidget(page)
+    return area
+
+
 class SettingsDialog(QDialog):
     """Endpoints/choice and per-service settings.
 
@@ -311,6 +323,7 @@ class SettingsDialog(QDialog):
 
         self.setWindowTitle("Налаштування")
         self.setMinimumWidth(640)
+        self.resize(DIALOG_SIZE[0], DIALOG_SIZE[1])
         settings = settings or current_settings()
         services = _cached_services() if services is None else services
         self.bg = background or Background(self)
@@ -349,11 +362,13 @@ class SettingsDialog(QDialog):
                 active_prompts_text(phonetic_use.currentData())
             )
         )
-        tabs.addTab(self.endpoints_tab, "Сервіси")
-        tabs.addTab(self.asr_tab, "Розпізнавання (ASR)")
-        tabs.addTab(self.phonetic_tab, "Фонетика")
-        tabs.addTab(self.llm_tab, "Переклад (LLM)")
-        tabs.addTab(self.tts_tab, "Озвучка (TTS)")
+        # each tab scrolls: its fixed-height fields (prompts, preview) never
+        # get squeezed on top of each other when the screen is lower
+        tabs.addTab(_scrolled(self.endpoints_tab), "Сервіси")
+        tabs.addTab(_scrolled(self.asr_tab), "Розпізнавання (ASR)")
+        tabs.addTab(_scrolled(self.phonetic_tab), "Фонетика")
+        tabs.addTab(_scrolled(self.llm_tab), "Переклад (LLM)")
+        tabs.addTab(_scrolled(self.tts_tab), "Озвучка (TTS)")
         layout.addWidget(tabs)
         self.error_label = QLabel("")
         self.error_label.setStyleSheet("color: red;")

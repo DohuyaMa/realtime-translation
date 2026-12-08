@@ -1493,3 +1493,26 @@ def test_status_logger_system_log_folds(app):
     log.add_info("still logged while folded")
     assert "still logged while folded" in log.log_view.toPlainText()
     log.close()
+
+
+def test_settings_tabs_scroll_instead_of_overlapping(app):
+    from PySide6.QtWidgets import QScrollArea, QTabWidget
+
+    from src.ui.widgets.settings_dialog import DIALOG_SIZE
+
+    dlg = SettingsDialog(resolve_edge_settings({}, {}), services=[])
+    tabs = dlg.findChild(QTabWidget)
+    assert all(isinstance(tabs.widget(i), QScrollArea) for i in range(tabs.count()))
+    # the dialog fits a laptop screen; the LLM tab scrolls inside it
+    assert dlg.minimumSizeHint().height() < DIALOG_SIZE[1]
+    tabs.setCurrentIndex(tabs.indexOf(tabs.widget(3)))
+    dlg.show()
+    QApplication.processEvents()
+    llm = dlg.llm_tab
+    for top, below in (
+        (llm.system_prompt, llm.user_template),
+        (llm.sound_system_prompt, llm.sound_user_template),
+    ):
+        assert top.height() == top.maximumHeight()  # not squeezed
+        assert top.geometry().bottom() < below.geometry().top()
+    dlg.close()
