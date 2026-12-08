@@ -180,6 +180,7 @@ class MainWindow(QMainWindow):
 
         # Service status panel
         upper_layout.addWidget(self.service_status_panel)
+        upper_layout.addStretch(1)  # keep the blocks compact at the top
         # Kill switch: stop everything and free the memory / start again
         power_layout = QHBoxLayout()
         self.power_button = QPushButton(POWER_OFF_TEXT)
@@ -236,7 +237,7 @@ class MainWindow(QMainWindow):
         main_splitter.addWidget(self.status_logger)
         
         # Set initial sizes (give more space to controls, less to logger)
-        main_splitter.setSizes([250, 450])
+        main_splitter.setSizes([480, 220])
         
         # Start/Settings and the kill switch stay visible above the
         # scrollable controls

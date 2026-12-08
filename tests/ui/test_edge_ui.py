@@ -1474,3 +1474,19 @@ def test_main_window_input_level_follows_mic_while_translating(app):
     win.is_translating = False
     win._refresh_input_level()
     assert win.input_level.value() == 0
+
+
+def test_status_logger_system_log_folds(app):
+    from src.ui.widgets.status_logger import StatusLogger
+
+    log = StatusLogger()
+    log.show()
+    assert not log.log_view.isVisible()  # folded by default
+    assert log.status_area.isVisible()  # the status line stays
+    log.log_toggle.click()
+    assert log.log_view.isVisible() and log.log_toggle.isChecked()
+    log.set_log_expanded(False)
+    assert not log.log_view.isVisible() and not log.log_toggle.isChecked()
+    log.add_info("still logged while folded")
+    assert "still logged while folded" in log.log_view.toPlainText()
+    log.close()

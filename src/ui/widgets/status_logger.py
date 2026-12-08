@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QPlainTextEdit,
     QGroupBox,
+    QToolButton,
 )
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QTextBlock
@@ -29,6 +30,8 @@ PANEL_STYLE = (
     " border: 1px solid palette(mid); border-radius: 4px; padding: 4px;"
     " background: palette(base); color: palette(text); }"
 )
+
+LOG_HEIGHT = 140
 
 
 def _now() -> str:
@@ -123,22 +126,27 @@ class StatusLogger(QWidget):
         texts_layout.addWidget(self.tail_label)
 
         # ── Bottom: system log, same panel look ────────────────────────
-        log_box = QGroupBox("System Log")
+        log_box = QWidget()
         log_layout = QVBoxLayout(log_box)
+        log_layout.setContentsMargins(0, 0, 0, 0)
+        # header: toggle + the current status line, always visible
+        header = QHBoxLayout()
+        self.log_toggle = QToolButton()
+        self.log_toggle.setText("System Log")
+        self.log_toggle.setCheckable(True)
+        self.log_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.log_toggle.setAutoRaise(True)
+        self.log_toggle.toggled.connect(self.set_log_expanded)
         self.status_area = QLabel("Ready")
         self.status_area.setObjectName("statusLine")
+        header.addWidget(self.log_toggle)
+        header.addWidget(self.status_area, 1)
+        log_layout.addLayout(header)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
-        log_layout.addWidget(self.status_area)
-        log_layout.addWidget(self.log_view, 1)
-
-        # ── Main vertical splitter ─────────────────────────────────────
-        vsplit = QSplitter(Qt.Orientation.Vertical)
-        vsplit.addWidget(texts)
-        vsplit.addWidget(log_box)
-        vsplit.setStretchFactor(0, 3)
-        vsplit.setStretchFactor(1, 1)
-        vsplit.setSizes([320, 110])
+        self.log_view.setFixedHeight(LOG_HEIGHT)
+        log_layout.addWidget(self.log_view)
+        self.set_log_expanded(False)
 
         # ── Buttons and the sound toggle ───────────────────────────────
         btn_row = QHBoxLayout()
@@ -159,8 +167,18 @@ class StatusLogger(QWidget):
         btn_row.addWidget(clear_btn)
         btn_row.addWidget(copy_btn)
 
-        layout.addWidget(vsplit)
+        layout.addWidget(texts, 1)
+        layout.addWidget(log_box)
         layout.addLayout(btn_row)
+
+    def set_log_expanded(self, expanded: bool) -> None:
+        """System log folded to its header (default) or shown."""
+        self.log_view.setVisible(expanded)
+        self.log_toggle.setArrowType(
+            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
+        )
+        if self.log_toggle.isChecked() != expanded:
+            self.log_toggle.setChecked(expanded)
 
     @staticmethod
     def _text_panel(parent: QSplitter, title: str, placeholder: str):
