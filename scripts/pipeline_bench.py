@@ -5,8 +5,8 @@ without an audio device (spec 2026-10-31 §5).
     RT_API_TOKEN=... RT_LLM_TOKEN=... python -m scripts.pipeline_bench talk.wav \
         --language uk [--phonetic ''] [--log units.log] [--gain-db -20]
 
-The WAV (mono 16-bit, 48 kHz or any multiple of 16 kHz) is "captured" in
-1024-sample blocks at real-time pace; playback is a sink that waits the
+The WAV (mono 16-bit, exactly 48 kHz: CAPTURE_RATE is fixed and nothing
+resamples) is "captured" in 1024-sample blocks at real-time pace; playback is a sink that waits the
 audio's length (so its backlog is real) and records nothing else. Printed:
 warm-up (Start -> all ready), p50/p90 of speech end -> commit, LLM first
 sentence, TTS first audio and speech end -> playback, the unit/gate counters.
@@ -15,6 +15,7 @@ sentence, TTS first audio and speech end -> playback, the unit/gate counters.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import threading
 import time
@@ -28,6 +29,25 @@ from src.clients import Credential, Directory, Endpoint, EndpointPool, client_fa
 from src.clients.pool import SpeechPools
 from src.core.runtime import EdgeSettings, LlmSettings, LocalUrls, ServiceUse
 from src.translation_system import BLOCKSIZE, TranslationSystem
+
+
+# (latency key, label): the stages from the end of speech to the sound; the
+# first sentence's path is commit -> gate -> LLM queue -> LLM -> TTS -> playback
+# queue. Rows marked "(part)" lie inside the row above them.
+STAGES = (
+    ("commit_ms", "1 speech end -> ASR commit (unit cut)"),
+    ("gate_ms", "2 gate: cut -> LLM queue (incl. phonetic)"),
+    ("phonetic_ms", "  (part) rt-phonetic call"),
+    ("llm_wait_ms", "3 LLM queue wait"),
+    ("llm_ttft_ms", "4 LLM request -> first token"),
+    ("llm_first_ms", "5 LLM request -> first sentence"),
+    ("llm_total_ms", "  (info) LLM whole reply"),
+    ("tts_wait_ms", "6 sentence -> TTS call (TTS queue)"),
+    ("tts_synth_ms", "7 TTS synthesis (first piece)"),
+    ("play_wait_ms", "8 audio ready -> playback start"),
+    ("ready_ms", "  (sum) speech end -> audio ready"),
+    ("e2e_ms", "  (sum) speech end -> playback start"),
+)
 
 
 class WavCapture:
@@ -91,6 +111,7 @@ def main() -> None:
         default=0.0,
         help="scale the WAV first, e.g. -20 = a quiet microphone",
     )
+    ap.add_argument("--json", default=None, help="write the latency table as JSON")
     args = ap.parse_args()
 
     logger.remove()
@@ -154,8 +175,15 @@ def main() -> None:
     warm: Optional[dict] = stats["warmup"]
     print(f"audio {audio_s:.1f} s, played {sum(played):.1f} s in {len(played)} pieces")
     print("warm-up:", {k: (v["ms"], v["error"]) for k, v in (warm or {}).items()})
-    for key, v in stats["latency"].items():
-        print(f"{key:14} p50 {v['p50']} ms  p90 {v['p90']} ms  (n {v['n']})")
+    lat = stats["latency"]
+    print("stage (speech end -> playback)           p50 ms   p90 ms    n")
+    for key, label in STAGES:
+        v = lat.get(key)
+        if v:
+            print(f"  {label:38} {v['p50']!s:>8} {v['p90']!s:>8} {v['n']:>4}")
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump({"audio_s": audio_s, "latency": lat}, fh, indent=1)
     keys = (
         "units_processed",
         "llm_requests",

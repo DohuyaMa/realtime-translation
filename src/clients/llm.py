@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Iterable, Iterator, Optional, Protocol, Sequence
 
 import httpx
@@ -78,6 +79,7 @@ class LlmTarget(Protocol):
 
 class LlmClient:
     service = "llm"
+    first_token_ms: Optional[float] = None
 
     def __init__(
         self,
@@ -253,13 +255,17 @@ class LlmClient:
             "chat_template_kwargs": {"enable_thinking": False},
             "stream": True,
         }
+        sent = time.monotonic()
+        self.first_token_ms = None  # request sent -> first content delta (bench)
         resp = self._open_stream(body)
         try:
             if "text/event-stream" in resp.headers.get("content-type", ""):
-                deltas = self._sse_deltas(resp)
+                deltas = self._timed(self._sse_deltas(resp), sent)
             else:  # server answered without streaming: one JSON body
                 resp.read()
-                deltas = iter([self._message_content(json_body(self.service, resp))])
+                deltas = self._timed(
+                    iter([self._message_content(json_body(self.service, resp))]), sent
+                )
             yield from _pieces(deltas)
         except httpx.TimeoutException as e:
             raise ServiceError(self.service, "timeout", str(e)) from e
@@ -267,6 +273,12 @@ class LlmClient:
             raise ServiceError(self.service, "unreachable", str(e)) from e
         finally:
             resp.close()
+
+    def _timed(self, deltas: Iterator[str], sent: float) -> Iterator[str]:
+        for delta in deltas:
+            if self.first_token_ms is None:
+                self.first_token_ms = round((time.monotonic() - sent) * 1000.0, 1)
+            yield delta
 
     def _sse_deltas(self, resp: httpx.Response) -> Iterator[str]:
         for line in resp.iter_lines():

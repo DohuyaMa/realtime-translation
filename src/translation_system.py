@@ -224,6 +224,17 @@ class _Unit:
     # speech end -> first translated audio ready (before the playback queue)
     ready_ms: Optional[float] = None
     e2e_ms: Optional[float] = None
+    # per-stage timing (bench): cut -> handed to the LLM queue (phonetic gate),
+    # queue wait, request sent -> first token, first sentence -> TTS call
+    # start, TTS synthesis of the first piece, audio ready -> playback start
+    gate_ms: Optional[float] = None
+    t_llm_queued: Optional[float] = None
+    llm_wait_ms: Optional[float] = None
+    llm_ttft_ms: Optional[float] = None
+    tts_wait_ms: Optional[float] = None
+    tts_synth_ms: Optional[float] = None
+    t_audio_ready: Optional[float] = None
+    play_wait_ms: Optional[float] = None
     pieces: int = 0  # sentences sent to TTS
     played: bool = False
     played_pieces: int = 0
@@ -466,6 +477,14 @@ class TranslationSystem:
                 "tts_first_ms",
                 "ready_ms",
                 "e2e_ms",
+                "gate_ms",
+                "phonetic_ms",
+                "llm_wait_ms",
+                "llm_ttft_ms",
+                "llm_total_ms",
+                "tts_wait_ms",
+                "tts_synth_ms",
+                "play_wait_ms",
             )
         }
         self._backpressure: Dict[str, int] = {"llm": 0, "tts": 0, "playback": 0}
@@ -1144,6 +1163,8 @@ class TranslationSystem:
             unit.sound = Aligned.from_words(unit.source.words, sound_words)
             unit.mode = MODE_SOUND
         unit.next_text = self._ledger.after(unit.source.end_index)
+        unit.t_llm_queued = self._clock()
+        unit.gate_ms = _ms(unit.t_llm_queued - unit.t_cut)
         self._put(self._llm_q, unit, "llm")
 
     @staticmethod
@@ -1560,7 +1581,10 @@ class TranslationSystem:
             unit, audio, sr = item
             if unit is not None and not unit.played:
                 unit.played = True
-                unit.e2e_ms = _ms(self._clock() - unit.t_end)
+                now = self._clock()
+                unit.e2e_ms = _ms(now - unit.t_end)
+                if unit.t_audio_ready is not None:
+                    unit.play_wait_ms = _ms(now - unit.t_audio_ready)
                 self._record_timing(unit)
             try:
                 self._play(unit, audio, sr)
@@ -1606,12 +1630,33 @@ class TranslationSystem:
             "tts_ms": unit.tts_first_ms,
             "ready_ms": unit.ready_ms,
             "e2e_ms": unit.e2e_ms,
+            "gate_ms": unit.gate_ms,
+            "phonetic_ms": unit.phonetic_ms,
+            "llm_wait_ms": unit.llm_wait_ms,
+            "llm_ttft_ms": unit.llm_ttft_ms,
+            "tts_wait_ms": unit.tts_wait_ms,
+            "tts_synth_ms": unit.tts_synth_ms,
+            "play_wait_ms": unit.play_wait_ms,
         }
         self._timing = t
-        for key in ("llm_first_ms", "tts_first_ms", "ready_ms", "e2e_ms"):
+        for key in (
+            "llm_first_ms",
+            "tts_first_ms",
+            "ready_ms",
+            "e2e_ms",
+            "gate_ms",
+            "phonetic_ms",
+            "llm_wait_ms",
+            "llm_ttft_ms",
+            "tts_wait_ms",
+            "tts_synth_ms",
+            "play_wait_ms",
+        ):
             value = getattr(unit, key)
             if value is not None:
                 self._latency[key].append(value)
+        if unit.llm_ms is not None:
+            self._latency["llm_total_ms"].append(unit.llm_ms)
         logger.info(
             "unit #{}: speech end -> commit {} ms, llm first sentence {} ms"
             " (total {}), tts first {} ms, speech end -> audio ready {} ms,"
@@ -1653,6 +1698,8 @@ class TranslationSystem:
         with ``COMPLETE_RETRY_NOTE`` (``retry_incomplete``).
         """
         t0 = self._clock()
+        if unit.t_llm_queued is not None:
+            unit.llm_wait_ms = _ms(t0 - unit.t_llm_queued)
         done = self._llm_pass(unit, t0)
         if done is None:
             return
@@ -1799,6 +1846,7 @@ class TranslationSystem:
                 now = self._clock()
                 if unit.llm_first_ms is None:
                     unit.llm_first_ms = _ms(now - t0)
+                    unit.llm_ttft_ms = getattr(self._llm, "first_token_ms", None)
                 sentences.append(sentence)
                 reason = reject_reason(
                     unit.text,
@@ -1899,6 +1947,7 @@ class TranslationSystem:
         if change:
             logger.info("{} (base {})", change, tts.speed or "rt-tts default 1.0")
         speed = self._catchup.speed(tts.speed)
+        t_call = self._clock()
         try:
             audio, sr = self._pools.tts.call(
                 lambda c: c.synthesize(item.text, tts.voice, speed)
@@ -1912,6 +1961,9 @@ class TranslationSystem:
             now = self._clock()
             unit.tts_first_ms = _ms(now - item.t_ready)
             unit.ready_ms = _ms(now - unit.t_end)
+            unit.tts_wait_ms = _ms(t_call - item.t_ready)
+            unit.tts_synth_ms = _ms(now - t_call)
+            unit.t_audio_ready = now
         with self._backlog_lock:
             self._backlog_s += len(audio) / float(sr)
         self._put(self._playback_queue, (unit, audio, int(sr)), "playback")
