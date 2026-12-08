@@ -47,6 +47,9 @@ def _save_choice(key: str, value) -> None:
     cfg.save()
 
 
+LEVEL_REFRESH_MS = 100
+
+
 class MainWindow(QMainWindow):
     """Main window for the real-time translation application using controller pattern."""
     _update_signal = Signal(object)
@@ -233,7 +236,7 @@ class MainWindow(QMainWindow):
         main_splitter.addWidget(self.status_logger)
         
         # Set initial sizes (give more space to controls, less to logger)
-        main_splitter.setSizes([500, 200])
+        main_splitter.setSizes([250, 450])
         
         # Start/Settings and the kill switch stay visible above the
         # scrollable controls
@@ -241,11 +244,30 @@ class MainWindow(QMainWindow):
         main_layout.addLayout(power_layout)
         main_layout.addWidget(main_splitter)
         
+        # Mic level: its own fast timer (the status poll is only 2/s, too
+        # jerky to see that the microphone works while speaking)
+        self.level_timer = QTimer(self)
+        self.level_timer.timeout.connect(self._refresh_input_level)
+        self.level_timer.start(LEVEL_REFRESH_MS)
+
         # Set up update timer (reduced frequency as per context recommendations)
         self.update_timer = QTimer()
         self.update_timer.timeout.connect(self.fallback_update)
         self.update_timer.start(1000)  # Update every 1000ms as fallback only
     
+    def _refresh_input_level(self):
+        """Input level bar, 10x a second; 0 when not translating (the
+        microphone is captured only during a translation session)."""
+        level = 0.0
+        if self.ui_controller and self.is_translating:
+            try:
+                value = self.ui_controller.get_audio_levels().get("input", 0.0)
+            except Exception:
+                value = 0.0
+            if isinstance(value, (int, float)):
+                level = float(value)
+        self.input_level.setValue(int(max(0.0, min(level, 1.0)) * 100))
+
     def fallback_update(self):
         """Fallback update method in case event-based updates fail."""
         # This is just a fallback; primary updates come from the controller
@@ -581,10 +603,6 @@ class MainWindow(QMainWindow):
 
     def _apply_ui_update(self, update_data: Dict):
         """Apply UI update — always runs on the main Qt thread."""
-        # Audio level
-        input_level = int(update_data.get('input', 0) * 100)
-        self.input_level.setValue(input_level)
-
         # Recognized / translated text panels
         for phrase in update_data.get('pending_recognized', []):
             self.status_manager.log_recognized(phrase["text"], phrase["sound"])

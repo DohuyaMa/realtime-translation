@@ -59,7 +59,11 @@ def test_status_panel_shows_serving_nodes(app):
         {
             "discovery": "cache",
             "active": {
-                "asr": {"url": "http://127.0.0.1:8091", "node": "node-b", "local": True},
+                "asr": {
+                    "url": "http://127.0.0.1:8091",
+                    "node": "node-b",
+                    "local": True,
+                },
                 "tts": None,
             },
             "session": {
@@ -235,7 +239,12 @@ def test_main_window_constructs(app, cfg):
     ctl.get_output_devices.return_value = []
     ctl.get_status.return_value = {"running": True}
     win = _window(ctl)
-    assert win.service_status_panel.get_service_names() == ["asr", "phonetic", "llm", "tts"]
+    assert win.service_status_panel.get_service_names() == [
+        "asr",
+        "phonetic",
+        "llm",
+        "tts",
+    ]
     win._apply_ui_update({"input": 0.5, "health": {}})
     win.on_general_settings_changed(resolve_edge_settings({}, {}))
     for _ in range(100):
@@ -821,9 +830,7 @@ def _worker_tab(calls, state):
         Endpoint(
             "llm", "node-a", "http://127.0.0.1:8080", Credential("t-l"), local=True
         ),
-        Endpoint(
-            "llm", "NODE-B", "http://192.0.2.2:8080", Credential("t-r")
-        ),
+        Endpoint("llm", "NODE-B", "http://192.0.2.2:8080", Credential("t-r")),
     ]
     return LlmTab(
         current_settings(),
@@ -1378,3 +1385,92 @@ def test_record_session_toggle_saves_and_applies(app, cfg):
     _wait(app, lambda: ctl.reconfigure_services.called)
     (settings,), _ = ctl.reconfigure_services.call_args
     assert settings.record_session is True
+
+
+def _filled_logger(monkeypatch, n=60):
+    """StatusLogger with ``n`` recognized (with sound) and ``n`` translated
+    entries at the same fake times, laid out at a fixed size."""
+    from src.ui.widgets import status_logger as sl
+
+    # each recognized entry and its translation share one second
+    times = iter(f"10:{i // 120:02d}:{i // 2 % 60:02d}" for i in range(10_000))
+    monkeypatch.setattr(sl, "_now", lambda: next(times))
+    log = sl.StatusLogger()
+    log.resize(800, 500)
+    log.show()
+    for i in range(n):
+        log.add_recognized(f"фраза {i}", f"звук {i}")
+        log.add_translated(f"phrase {i}")
+    QApplication.processEvents()
+    return sl, log
+
+
+def test_status_logger_recognized_and_translated_scroll_together(app, monkeypatch):
+    sl, log = _filled_logger(monkeypatch)
+    rec, tr = log.recognized_view, log.translated_view
+    assert sl._at_bottom(rec) and sl._at_bottom(tr)
+
+    # scroll the recognized panel up to entry 20 -> translated follows to 20
+    target = sl._block_at_or_after(
+        rec, sl._entry_time(rec.document().findBlockByNumber(40))
+    )
+    rec.verticalScrollBar().setValue(target.firstLineNumber())
+    QApplication.processEvents()
+    ts = sl._entry_time(sl._top_block(rec))
+    assert ts is not None
+    assert sl._entry_time(sl._top_block(tr)) == ts
+
+    # and the other way round
+    tr.verticalScrollBar().setValue(5)
+    QApplication.processEvents()
+    assert sl._entry_time(sl._top_block(rec)) == sl._entry_time(sl._top_block(tr))
+    log.close()
+
+
+def test_status_logger_keeps_history_position_on_new_text(app, monkeypatch):
+    sl, log = _filled_logger(monkeypatch)
+    rec, tr = log.recognized_view, log.translated_view
+    rec.verticalScrollBar().setValue(0)
+    QApplication.processEvents()
+    log.add_recognized("нова", None)
+    log.add_translated("new")
+    QApplication.processEvents()
+    assert rec.verticalScrollBar().value() == 0
+    assert not sl._at_bottom(tr)
+
+    # back at the bottom -> new text is followed again
+    sl._to_bottom(rec)
+    QApplication.processEvents()
+    log.add_recognized("ще", None)
+    log.add_translated("more")
+    QApplication.processEvents()
+    assert sl._at_bottom(rec) and sl._at_bottom(tr)
+    log.close()
+
+
+def test_status_logger_panels_share_one_style(app):
+    from src.ui.widgets.status_logger import PANEL_STYLE, StatusLogger
+
+    log = StatusLogger()
+    assert log.styleSheet() == PANEL_STYLE
+    assert "#f0f0f0" not in log.status_area.styleSheet()
+    assert log.status_area.objectName() == "statusLine"
+    for view in (log.recognized_view, log.translated_view, log.log_view):
+        assert view.styleSheet() == ""
+
+
+def test_main_window_input_level_follows_mic_while_translating(app):
+    from unittest.mock import MagicMock
+
+    from src.ui.widgets.main_window import LEVEL_REFRESH_MS
+
+    ctl = MagicMock()
+    ctl.get_audio_levels.return_value = {"input": 0.42, "output": 0.0}
+    win = _window(ctl)
+    assert win.level_timer.interval() == LEVEL_REFRESH_MS <= 100
+    win.is_translating = True
+    win._refresh_input_level()
+    assert win.input_level.value() == 42
+    win.is_translating = False
+    win._refresh_input_level()
+    assert win.input_level.value() == 0

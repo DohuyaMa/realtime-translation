@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QGroupBox,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QTextBlock
 from typing import List, Optional, Tuple
 import datetime
 from loguru import logger
@@ -20,6 +21,56 @@ SHOW_SOUND_TEXT = "Показувати звук (фонетика)"
 SOUND_PREFIX = "    Звук: "
 SOUND_NONE = "(без фонетики)"
 SOUND_EMPTY = "(нічого не почула)"
+
+# One look for the three text panels (recognized, translated, log) and the
+# status line: theme colours only, so light and dark themes both work.
+PANEL_STYLE = (
+    "QPlainTextEdit, QLabel#statusLine {"
+    " border: 1px solid palette(mid); border-radius: 4px; padding: 4px;"
+    " background: palette(base); color: palette(text); }"
+)
+
+
+def _now() -> str:
+    return datetime.datetime.now().strftime("%H:%M:%S")
+
+
+def _entry_time(block: QTextBlock) -> Optional[str]:
+    """``HH:MM:SS`` of the entry ``block`` belongs to: entries start with
+    ``[HH:MM:SS]``, their continuation lines (the sound line) do not."""
+    while block.isValid():
+        text = block.text()
+        if text.startswith("[") and len(text) >= 10 and text[9] == "]":
+            return text[1:9]
+        block = block.previous()
+    return None
+
+
+def _top_block(view: QPlainTextEdit) -> QTextBlock:
+    return view.cursorForPosition(QPoint(0, 0)).block()
+
+
+def _block_at_or_after(view: QPlainTextEdit, ts: str) -> Optional[QTextBlock]:
+    """First entry of ``view`` at ``ts`` or later; the last entry if none."""
+    block = view.document().firstBlock()
+    last = None
+    while block.isValid():
+        entry = _entry_time(block) if block.text().startswith("[") else None
+        if entry is not None:
+            if entry >= ts:
+                return block
+            last = block
+        block = block.next()
+    return last
+
+
+def _at_bottom(view: QPlainTextEdit) -> bool:
+    bar = view.verticalScrollBar()
+    return bar.value() >= bar.maximum()
+
+
+def _to_bottom(view: QPlainTextEdit) -> None:
+    view.verticalScrollBar().setValue(view.verticalScrollBar().maximum())
 
 
 class StatusLogger(QWidget):
@@ -36,23 +87,61 @@ class StatusLogger(QWidget):
     def init_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        self.setStyleSheet(PANEL_STYLE)
 
-        # ── Top row: recognized | translated ──────────────────────────
+        # ── Top: recognized | translated, same look, scrolled together ──
         text_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.recognized_view = self._text_panel(
+            text_splitter,
+            "Розпізнаний текст (Original)",
+            "Тут з'явиться розпізнана мова…",
+        )
+        self.translated_view = self._text_panel(
+            text_splitter, "Переклад (Translated)", "Тут з'явиться переклад…"
+        )
+        text_splitter.setSizes([1, 1])
+        self._syncing = False
+        self.recognized_view.verticalScrollBar().valueChanged.connect(
+            lambda _v: self._sync_scroll(self.recognized_view, self.translated_view)
+        )
+        self.translated_view.verticalScrollBar().valueChanged.connect(
+            lambda _v: self._sync_scroll(self.translated_view, self.recognized_view)
+        )
 
-        rec_box = QGroupBox("Розпізнаний текст (Original)")
-        rec_layout = QVBoxLayout(rec_box)
-        self.recognized_view = QPlainTextEdit()
-        self.recognized_view.setReadOnly(True)
-        self.recognized_view.setPlaceholderText("Тут з'явиться розпізнана мова…")
-        rec_layout.addWidget(self.recognized_view)
         # whisper's words not translated yet (uncommitted tail + words not in
-        # a unit yet): grey, never spoken (spec 2026-10-31, owner decision 2)
+        # a unit yet): grey, never spoken (spec 2026-10-31, owner decision 2);
+        # full width under both panels so the two panels stay aligned
         self.tail_label = QLabel("")
         self.tail_label.setWordWrap(True)
         self.tail_label.setStyleSheet("color: gray;")
         self.tail_label.setToolTip("Ще не перекладено: whisper може його уточнити")
-        rec_layout.addWidget(self.tail_label)
+
+        texts = QWidget()
+        texts_layout = QVBoxLayout(texts)
+        texts_layout.setContentsMargins(0, 0, 0, 0)
+        texts_layout.addWidget(text_splitter, 1)
+        texts_layout.addWidget(self.tail_label)
+
+        # ── Bottom: system log, same panel look ────────────────────────
+        log_box = QGroupBox("System Log")
+        log_layout = QVBoxLayout(log_box)
+        self.status_area = QLabel("Ready")
+        self.status_area.setObjectName("statusLine")
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        log_layout.addWidget(self.status_area)
+        log_layout.addWidget(self.log_view, 1)
+
+        # ── Main vertical splitter ─────────────────────────────────────
+        vsplit = QSplitter(Qt.Orientation.Vertical)
+        vsplit.addWidget(texts)
+        vsplit.addWidget(log_box)
+        vsplit.setStretchFactor(0, 3)
+        vsplit.setStretchFactor(1, 1)
+        vsplit.setSizes([320, 110])
+
+        # ── Buttons and the sound toggle ───────────────────────────────
+        btn_row = QHBoxLayout()
         # rt-phonetic's letters of the same unit under whisper's line
         self.show_sound = QCheckBox(SHOW_SOUND_TEXT)
         self.show_sound.setChecked(True)
@@ -61,53 +150,46 @@ class StatusLogger(QWidget):
             " без словника) у тому ж аудіо; саме це LLM перекладає"
         )
         self.show_sound.toggled.connect(lambda _on: self._render_recognized())
-        rec_layout.addWidget(self.show_sound)
-        text_splitter.addWidget(rec_box)
-
-        tr_box = QGroupBox("Переклад (Translated)")
-        tr_layout = QVBoxLayout(tr_box)
-        self.translated_view = QPlainTextEdit()
-        self.translated_view.setReadOnly(True)
-        self.translated_view.setPlaceholderText("Тут з'явиться переклад…")
-        tr_layout.addWidget(self.translated_view)
-        text_splitter.addWidget(tr_box)
-
-        text_splitter.setSizes([1, 1])
-
-        # ── Bottom: system log ─────────────────────────────────────────
-        log_box = QGroupBox("System Log")
-        log_layout = QVBoxLayout(log_box)
-        self.status_area = QLabel("Ready")
-        self.status_area.setStyleSheet(
-            "QLabel { border: 1px solid #ccc; border-radius: 4px; "
-            "padding: 4px; background: #f0f0f0; }"
-        )
-        self.status_area.setMinimumHeight(26)
-        self.log_view = QPlainTextEdit()
-        self.log_view.setReadOnly(True)
-        self.log_view.setMaximumHeight(120)
-        log_layout.addWidget(self.status_area)
-        log_layout.addWidget(self.log_view)
-        log_box.setMaximumHeight(200)
-
-        # ── Main vertical splitter ─────────────────────────────────────
-        vsplit = QSplitter(Qt.Orientation.Vertical)
-        vsplit.addWidget(text_splitter)
-        vsplit.addWidget(log_box)
-        vsplit.setSizes([300, 150])
-
-        # ── Buttons ────────────────────────────────────────────────────
-        btn_row = QHBoxLayout()
         clear_btn = QPushButton("Clear All")
         clear_btn.clicked.connect(self.clear_all)
         copy_btn = QPushButton("Copy Log")
         copy_btn.clicked.connect(self.copy_log)
+        btn_row.addWidget(self.show_sound)
+        btn_row.addStretch()
         btn_row.addWidget(clear_btn)
         btn_row.addWidget(copy_btn)
-        btn_row.addStretch()
 
         layout.addWidget(vsplit)
         layout.addLayout(btn_row)
+
+    @staticmethod
+    def _text_panel(parent: QSplitter, title: str, placeholder: str):
+        box = QGroupBox(title)
+        box_layout = QVBoxLayout(box)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setPlaceholderText(placeholder)
+        box_layout.addWidget(view)
+        parent.addWidget(box)
+        return view
+
+    def _sync_scroll(self, source: QPlainTextEdit, target: QPlainTextEdit) -> None:
+        """Scroll ``target`` to the entry with the time of ``source``'s top
+        visible entry (recognized and translated scroll together)."""
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            if _at_bottom(source):
+                _to_bottom(target)
+                return
+            ts = _entry_time(_top_block(source))
+            block = _block_at_or_after(target, ts) if ts else None
+            if block is not None:
+                bar = target.verticalScrollBar()
+                bar.setValue(min(block.firstLineNumber(), bar.maximum()))
+        finally:
+            self._syncing = False
 
     # ── Public API ─────────────────────────────────────────────────────
 
@@ -117,14 +199,16 @@ class StatusLogger(QWidget):
     def add_recognized(self, text: str, sound: Optional[str] = None):
         """Append a recognized phrase (whisper) and, when shown, rt-phonetic's
         transcript of the same audio (``sound``; None = no phonetic check)."""
-        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        ts = _now()
+        follow = _at_bottom(self.recognized_view)
         self._recognized.append((ts, text, sound))
         if len(self._recognized) > self._max_messages:
             self._recognized = self._recognized[-self._max_messages :]
             self._render_recognized()
             return
         self.recognized_view.appendPlainText(self._recognized_lines(ts, text, sound))
-        self._scroll_recognized()
+        if follow:
+            self._scroll_recognized()
 
     def _recognized_lines(self, ts: str, text: str, sound: Optional[str]) -> str:
         line = f"[{ts}] {text}"
@@ -142,20 +226,18 @@ class StatusLogger(QWidget):
         self._scroll_recognized()
 
     def _scroll_recognized(self) -> None:
-        self.recognized_view.verticalScrollBar().setValue(
-            self.recognized_view.verticalScrollBar().maximum()
-        )
+        _to_bottom(self.recognized_view)
 
     def add_translated(self, text: str):
-        """Append a translated segment to the top-right panel."""
-        ts = datetime.datetime.now().strftime("%H:%M:%S")
-        self.translated_view.appendPlainText(f"[{ts}] {text}")
-        self.translated_view.verticalScrollBar().setValue(
-            self.translated_view.verticalScrollBar().maximum()
-        )
+        """Append a translated segment to the top-right panel; follows the
+        bottom only when the panel is already there (reading history stays)."""
+        follow = _at_bottom(self.translated_view)
+        self.translated_view.appendPlainText(f"[{_now()}] {text}")
+        if follow:
+            _to_bottom(self.translated_view)
 
     def add_log_message(self, message: str, level: str = "INFO"):
-        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        ts = _now()
         self.log_view.appendPlainText(f"[{ts}] {level}: {message}")
         lines = self.log_view.toPlainText().split("\n")
         if len(lines) > 500:
